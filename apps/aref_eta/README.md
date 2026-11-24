@@ -63,6 +63,12 @@ tools, so the ETA can only come that much after the map; on a normal start ETA B
 
 Up, Down, Left, Right, Bigger, Smaller and Reset move the preset that's chosen; each keeps its own place.
 
+### 24-hour time (1.25.1, this fork)
+
+**Settings > 24-hour time** (on by default) shows the arrival as 16:06 instead of 4:06 PM, like the cluster's own
+clock, in the ETA, the preview, the app's screen and the home-screen widget. Off, it's 12-hour as before, and
+Show AM / PM works as before.
+
 ### Looks (bottom strip, 1.3)
 
 Only what the cluster itself shows: its black and a hairline rim like its own dividers. **Black** (default),

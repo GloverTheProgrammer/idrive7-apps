@@ -27,7 +27,7 @@ const LOOKS = ['plain', 'black', 'smoked', 'glass', 'outline'];
 const OLD_LOOK = { card: 'black', light: 'outline' };
 const lookOf = (l) => OLD_LOOK[l] || (LOOKS.indexOf(l) >= 0 || l === 'bare' ? l : 'black');
 const LAYOUTS = ['row', 'stacked'];
-const DEFAULT_STYLE = { look: 'black', layout: 'row', traffic: true, ampm: false, arrival: true, minutes: true, distance: true };
+const DEFAULT_STYLE = { look: 'black', layout: 'row', traffic: true, ampm: false, clock24: true, arrival: true, minutes: true, distance: true };
 
 // Apple's dark-mode colours: label, secondaryLabel; system green / orange / red
 const DARK = { v: [255, 255, 255, 255], u: [152, 152, 159, 255] };

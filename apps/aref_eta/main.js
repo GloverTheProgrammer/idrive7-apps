@@ -142,7 +142,7 @@ mgu.run({
             const style = () => {
                 const g = (k, d) => { const v = ctx.settings.get(k); return v === undefined || v === null ? d : v; };
                 const D = LOOK.DEFAULT_STYLE;
-                return { street: !!g('street', false), preset: g('preset', 'bottom'), every: String(g('island_every', 'stay')), look: LOOK.lookOf(g('look', D.look)), layout: g('layout', D.layout), traffic: !!g('traffic', D.traffic), ampm: !!g('ampm', D.ampm),
+                return { street: !!g('street', false), preset: g('preset', 'bottom'), every: String(g('island_every', 'stay')), look: LOOK.lookOf(g('look', D.look)), layout: g('layout', D.layout), traffic: !!g('traffic', D.traffic), ampm: !!g('ampm', D.ampm), clock24: g('clock24', true) !== false,
                     arrival: !!g('show_arrival', D.arrival), minutes: !!g('show_minutes', D.minutes), distance: !!g('show_distance', D.distance) };
             };
             strip.setStyle(style());
@@ -236,10 +236,11 @@ mgu.run({
 
             // Cluster Studio: a whole-cluster design the homelab copied here (eta/design.js)
             setInterval(guard('design', () => { if (strip.design) strip.design.tick(ctx.settings.get('design') !== false && !strip.foreign()); }), 4000);
+            const h24 = () => ctx.settings.get('clock24') !== false;   // Settings > 24-hour time (on by default)
             onRoute = guard('strip', () => { const r = stripRoute();
                 strip.pendingRoute = !!r;                              // a route: the status is polled even while stepped aside
                 if (!r && strip.idle && strip.idle()) return;          // idle: no route, nothing shown, no preview
-                strip.update(r, r ? R.arrivalText(r, Date.now()) : null, road());
+                strip.update(r, r ? R.arrivalText(r, Date.now(), h24()) : null, road());
             });
             setInterval(onRoute, 1000);
             const placed = () => say('Moved. Showing a preview on the cluster for 30 seconds.');
@@ -307,7 +308,7 @@ mgu.run({
                 cv.text(stripRoute() ? 'Live' : live ? 'Preview' : 'Sample', px + 22, py + 34, 18, C.dim, M);
                 // the trip
                 const r = trip(), ty = 324, tw = (W - 80 - 32) / 3;
-                const tiles = r ? [['Arrival', R.arrivalText(r, now) || '--'], ['Time left', R.leftText(r.travelSec) || '--'], ['Distance', r.dist ? r.dist + ' ' + (r.unit || '') : '--']]
+                const tiles = r ? [['Arrival', R.arrivalText(r, now, h24()) || '--'], ['Time left', R.leftText(r.travelSec) || '--'], ['Distance', r.dist ? r.dist + ' ' + (r.unit || '') : '--']]
                     : strip.style.preset === 'island'
                         ? [['Preset', 'Island (top)'], ['Pops out', EVERY[strip.style.every] || strip.style.every], ['Layout', strip.style.layout === 'stacked' ? 'Stacked' : 'One row']]
                         : [['Preset', 'Bottom strip'], ['Look', LOOK_NAME[strip.style.look] || strip.style.look], ['Layout', strip.style.layout === 'stacked' ? 'Stacked' : 'One row']];
@@ -348,7 +349,7 @@ mgu.run({
             HW.start(ctx, () => {
                 const r = trip(), now = Date.now();
                 if (!r) return { label: 'ETA', value: 'No route', sub: guiding() ? 'CarPlay sends no arrival data' : 'Start a route on CarPlay', small: ['ETA', 'No route'] };
-                const a = R.arrivalText(r, now) || '--', left = [R.leftText(r.travelSec), r.dist ? r.dist + ' ' + (r.unit || '') : null].filter(Boolean).join(' · ');
+                const a = R.arrivalText(r, now, h24()) || '--', left = [R.leftText(r.travelSec), r.dist ? r.dist + ' ' + (r.unit || '') : null].filter(Boolean).join(' · ');
                 return { label: 'Arrival', value: a, sub: left, sub2: r.src === 'carplay' ? 'CarPlay' : 'BMW navigation',
                     tone: r.traffic === 'red' ? 'crit' : r.traffic === 'yellow' ? 'warn' : 'ok', small: ['Arrival ' + a, left] };
             });

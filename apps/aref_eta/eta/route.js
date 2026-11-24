@@ -67,13 +67,15 @@ function pick(v) {
     return null;
 }
 
-/** The arrival as 5:42 PM: the car's own, else now + time left. */
-function arrivalText(r, now) {
+/** The arrival as 5:42 PM, or as 17:42 with h24: the car's own, else now + time left. */
+function arrivalText(r, now, h24) {
     let h, m;
     if (r.arrival) { h = r.arrival.h; m = r.arrival.m; }
     else if (r.travelSec) { const d = new Date(now + r.travelSec * 1000); h = d.getHours(); m = d.getMinutes(); }
     else return null;
-    return ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' AM' : ' PM');
+    const mm = (m < 10 ? '0' : '') + m;
+    if (h24) return (h < 10 ? '0' : '') + h + ':' + mm;
+    return ((h % 12) || 12) + ':' + mm + (h < 12 ? ' AM' : ' PM');
 }
 /** Time left as 23 min / 1 h 05 min. */
 function leftText(sec) {

@@ -270,7 +270,7 @@ class Strip {
         if (this.isl.active || (this.island && this.island.open)) { this.isl.active = false; if (this.island) this.island.hide(); this.text = null; }
         if (this.streetText) { this.streetText = null; this.text = null; }
         const preview = Date.now() < this.previewUntil;
-        const p = route ? LOOK.parts(route, arrival, this.style) : preview ? LOOK.parts(LOOK.SAMPLE_ROUTE, '6:42 PM', this.style) : null;
+        const p = route ? LOOK.parts(route, arrival, this.style) : preview ? LOOK.parts(LOOK.SAMPLE_ROUTE, (this.style.clock24 ? '18:42' : '6:42 PM'), this.style) : null;
         // not over BMW's own strip: while the cluster map is off (BMW shows the odometer there at start) and for a few
         // seconds after a BMW Check Control message (hideFor)
         const mapOff = !preview && this.map.state && this.map.state !== 'shown';
@@ -351,7 +351,7 @@ class Strip {
     /** The island preset: pops out of the camera on the schedule, shrinks back in between (island.js). */
     updateIsland(route, arrival, road) {
         const now = Date.now(), preview = now < this.previewUntil;
-        const p = route ? LOOK.parts(route, arrival, this.style) : preview ? LOOK.parts(LOOK.SAMPLE_ROUTE, '6:42 PM', this.style) : null;
+        const p = route ? LOOK.parts(route, arrival, this.style) : preview ? LOOK.parts(LOOK.SAMPLE_ROUTE, (this.style.clock24 ? '18:42' : '6:42 PM'), this.style) : null;
         // the island lives on the cluster map's picture: it shows while Waze on cluster has the map up
         const mapUp = this.map.state === 'shown';
         if (this.cfg.on && p && (route || preview) && !mapUp && !this.mapNoted) { this.mapNoted = true; this.note('island: waiting for the cluster map (Waze on cluster), map ' + (this.map.state || 'unknown')); }
@@ -399,7 +399,7 @@ class Strip {
 
     /** The sample route in the current look, for the app's screen. */
     sampleImage() {
-        const p = LOOK.parts(LOOK.SAMPLE_ROUTE, '6:42 PM', this.style);
+        const p = LOOK.parts(LOOK.SAMPLE_ROUTE, (this.style.clock24 ? '18:42' : '6:42 PM'), this.style);
         if (this.style.preset !== 'island') return LOOK.render(p, this.style, this.fonts);
         return ISL.preview(LOOK.render(p, Object.assign({}, this.style, { look: this.style.look === 'plain' ? 'plain' : 'bare' }), this.fonts), IW, IH, this.style.look);
     }

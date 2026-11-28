@@ -176,11 +176,11 @@ mgu.run({
             const road = () => navStreet || textOf(val('carplay.currentRoad'));
             // the second slot: oil / gear / g / clock / music where BMW's widgets are, while the strip holds the panel
             const car = new Car(ctx, ['temps', 'gear', 'accel', 'program', 'drivemode'], { demo: false });
-            const NP_IFACES = [
+            const NP_IFACES = [   // (as Car Lyrics': only the fields the song, its time and play / pause come in)
                 { iface: 'de.bmw.infotainment.a4a.carplay.CarPlayManager', instances: ['CarPlayManagerInst1'] },
-                { iface: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', instances: [] },
-                { iface: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState', instances: [] },
-                { iface: 'de.bmw.infotainment.entertainment.dynamicmediaplayer.DynamicMediaPlayer', instances: [] },
+                { iface: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', instances: ['CarPlayMedia', 'ExternalDeviceBtA', 'ExternalDeviceBtB'], only: true,
+                    fields: ['currentItemMetadata', 'currentItemTime', 'currentItemId', 'playerState', 'playbackSpeed'] },
+                { iface: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState', instances: ['HMI_CID'], only: true, fields: ['mainMenuMetadata', 'playerMetadata', 'trackProgress'] },
             ];
             let np = null, artwork = null;
             const slotKind = () => ctx.settings.get('second_slot') || 'off';

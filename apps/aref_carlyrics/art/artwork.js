@@ -23,7 +23,7 @@ const querystring = require('querystring');
 const url = require('url');
 const LyricsLib = require('./lyrics');
 
-const ART_PX = 600;           // the cover's pixels (drawn ~380 logical px, ~440 screen px)
+const ART_PX = 480;           // the cover's pixels (drawn ~380 logical px, ~440 screen px; 600 cost a third more memory and decoding)
 const ART_R = 0.04;           // its corner radius, share of its side
 const BG_W = 400, BG_H = 150; // the backdrop's pixels (drawn ~1600 x 600 logical)
 const BLUR = 18;              // the backdrop's box-blur radius (px of BG_W), three passes ~ a gaussian

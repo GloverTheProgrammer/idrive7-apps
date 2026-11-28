@@ -22,9 +22,11 @@ const LyricsLib = require('./lyrics');
 
 const IFACES = [
     { iface: 'de.bmw.infotainment.a4a.carplay.CarPlayManager', instances: ['CarPlayManagerInst1'] },
-    { iface: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', instances: [] },
-    { iface: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState', instances: [] },
-    { iface: 'de.bmw.infotainment.entertainment.dynamicmediaplayer.DynamicMediaPlayer', instances: [] },
+    // only what the song, its time and play / pause come in: CarPlay and the two Bluetooth phones, and the HMI's own
+    // media screen as the fallback (all ~8 sources x 31 fields kept vsomeipd busy)
+    { iface: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', instances: ['CarPlayMedia', 'ExternalDeviceBtA', 'ExternalDeviceBtB'], only: true,
+        fields: ['currentItemMetadata', 'currentItemTime', 'currentItemId', 'playerState', 'playbackSpeed'] },
+    { iface: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState', instances: ['HMI_CID'], only: true, fields: ['mainMenuMetadata', 'playerMetadata', 'trackProgress'] },
 ];
 const NUDGE = 0.3, SNAP_MS = 1500, HOLD_MS = 4000;   // the song clock (as Car Lyrics')
 const DECAY_DRIVE = 260, DECAY_PARK = 200;           // ms for a beat's light to fall back

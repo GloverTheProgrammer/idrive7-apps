@@ -190,7 +190,11 @@ class NowPlaying {
                 this.log.warn('nowplaying: ' + d.iface + ': ' + err);
                 continue;
             }
-            const fields = fieldsOf(cfg), insts = instancesOf(cfg, d.instances);
+            // d.fields / d.only: just those fields and instances (the car has ~8 media sources x 31 fields: subscribing
+            // to all of them in two apps kept vsomeipd busy and logged thousands of lines a drive)
+            const fields = fieldsOf(cfg).filter((f) => !d.fields || d.fields.indexOf(f) >= 0);
+            const insts = d.only ? d.instances.slice() : instancesOf(cfg, d.instances);
+            if (!fields.length) continue;
             this.log.info('nowplaying: ' + d.iface + ': ' + fields.length + ' fields, instances ' + JSON.stringify(insts));
             if (!insts.length) insts.push('1');
             for (const inst of insts) {
@@ -229,10 +233,11 @@ class NowPlaying {
         const old = this.store.get(key);
         if (old && old.text === text) { old.seen = now; return; }
         this.store.set(key, { iface, inst, field, value, text, at: now, seen: now, changes: old ? old.changes + 1 : 0 });
-        // the log: every field's first value, then changes at most every 10 s per field
-        if (!this.logged.has(key)) { this.logged.add(key); this.log.info('value ' + key + ' = ' + text); } else if (now - (this.lastLog.get(key) || 0) > 10000) {
+        // the log: every field's first value, then changes of the song and play state (not its time) at most every
+        // 10 s per field
+        if (!this.logged.has(key)) { this.logged.add(key); this.log.info('value ' + key + ' = ' + text.slice(0, 200)); } else if (!/Time|Progress|elapsed/i.test(field) && now - (this.lastLog.get(key) || 0) > 10000) {
             this.lastLog.set(key, now);
-            this.log.info('change ' + key + ' = ' + text);
+            this.log.info('change ' + key + ' = ' + text.slice(0, 200));
         }
         this.onChangeFns.forEach((fn) => { try { fn(key); } catch (e) { this.log.warn('nowplaying onChange: ' + e.message); } });
     }

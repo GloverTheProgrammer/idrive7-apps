@@ -41,10 +41,11 @@ const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
 const W = 1600, H = 520;
 const IFACES = [
     { iface: 'de.bmw.infotainment.a4a.carplay.CarPlayManager', instances: ['CarPlayManagerInst1'] },
-    { iface: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', instances: [] },
-    // found by Car Explorer on a G22: what the HMI's own media screens show, and the dynamic (streaming) player
-    { iface: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState', instances: [] },
-    { iface: 'de.bmw.infotainment.entertainment.dynamicmediaplayer.DynamicMediaPlayer', instances: [] },
+    // only what the song, its time and play / pause come in: CarPlay and the two Bluetooth phones, and the HMI's own
+    // media screen as the fallback (all ~8 sources x 31 fields kept vsomeipd busy)
+    { iface: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', instances: ['CarPlayMedia', 'ExternalDeviceBtA', 'ExternalDeviceBtB'], only: true,
+        fields: ['currentItemMetadata', 'currentItemTime', 'currentItemId', 'playerState', 'playbackSpeed'] },
+    { iface: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState', instances: ['HMI_CID'], only: true, fields: ['mainMenuMetadata', 'playerMetadata', 'trackProgress'] },
 ];
 // pixel picture ids (record.setImage): two sets, so the last song's pictures stay while the new ones fade in over them
 const SLOTS = [{ art: 41, bg: 42, bg2: 43, blob: 44 }, { art: 61, bg: 62, bg2: 63, blob: 64 }];   // blobs: 4 ids from blob

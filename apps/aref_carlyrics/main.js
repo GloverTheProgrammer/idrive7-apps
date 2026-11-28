@@ -34,6 +34,7 @@ const LyricsLib = require('./lyrics');
 const ART = require('./artwork');
 const http = require('./http');
 const TR = require('./translate');
+const WD = require('./words');
 const HW = require('./kit/homewidget');
 
 const VERSION = '0.8.1';
@@ -122,6 +123,8 @@ mgu.run({
             const lyrics = new LyricsLib.Lyrics(request, log, 'CarLyrics/' + VERSION + ' (iDrive 7 head-unit app; ' + HOMEPAGE + ')', path.join(ctx.dataDir, 'lyrics'));   // kept on disk: offline next time
             const artwork = new ART.Artwork(request, log, undefined, { dir: path.join(ctx.dataDir, 'covers') });   // covers kept on disk: replays show at once
             // songs not in English: the homelab translates them live, lines arriving as they're written (stage/translate.js)
+            // a song the homelab's pack hasn't heard: its real timing asked for as it plays (stage/words.js)
+            const words = new WD.Words((m, h, p, hd, b) => net.request(m, h, p, hd, b), log, ctx.dataDir, path.join(ctx.dataDir, 'lyrics'), LyricsLib.Lyrics.diskKey);
             const translator = new TR.Translator((m, h, p, hd, b) => net.request(m, h, p, hd, b), log, ctx.dataDir, path.join(ctx.dataDir, 'lyrics'), LyricsLib.Lyrics.diskKey);
             const np = new NP.NowPlaying(ctx.signals, log, IFACES);
             // Inter (OFL), the open look-alike of Apple's SF Pro: data/fonts/, baked by tools/bake_fonts.py
@@ -667,6 +670,7 @@ mgu.run({
                     if (Q.glass) glassChrome(cv, Q, a, P, now); else { coverColumn(cv, Q, a, P, now); moreButton(cv, A); }
                     const lyr = lyricsNow();
                     if (settings.get('translation') !== 'off') translator.want(cur, lyr, net.online());
+                    words.want(cur, lyr, net.online());
                     // new lyrics (or a message in their place): they fade in
                     const lk = lyr.state === 'loading' || lyr.state === 'none' ? lyr.state + '|' + cur.title + '|' + cur.artist : lyr;   // (a new 'loading' object each frame)
                     if (lk !== lyrShown) { lyrShown = lk; lyrAt = now; busy(now + LYR_IN_MS); glide = { i: -2, from: 0, to: 0, at: 0, prev: -1 }; }   // new lyrics: no glide from the last song's place

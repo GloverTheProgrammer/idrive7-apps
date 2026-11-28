@@ -113,7 +113,19 @@ function entryOf(rec) {
             if (typeof tr[k] === 'string' && tr[k].trim()) l.tr = clean(tr[k]);
             if (typeof ro[k] === 'string' && ro[k].trim()) l.ro = clean(ro[k]);
         });
-        if (lines.some((l) => l.text)) return showable({ lines }) ? { state: 'synced', lines } : { state: 'undrawable' };
+        // the homelab heard the song (lyric_align.py, the version that plays): every line moved by how late or early the
+        // lyrics' times are for this song (lineShift), the lines it heard well to where their singing starts
+        // (lineStarts). l.k keeps the lyrics' own time: translations and word times are found by it
+        const shift = typeof rec.lineShift === 'number' && Math.abs(rec.lineShift) < 3000 ? rec.lineShift : 0, st = rec.lineStarts || {};
+        let prev = -Infinity;
+        lines.forEach((l) => {
+            l.k = String(l.t);
+            const real = typeof st[l.k] === 'number' ? st[l.k] : l.t + shift;
+            l.t = Math.max(real, prev + 50);
+            prev = l.t;
+        });
+        const aligned = typeof rec.lineShift === 'number' || !!(rec.wordTimes && Object.keys(rec.wordTimes).length);   // (words.js asks otherwise)
+        if (lines.some((l) => l.text)) return showable({ lines }) ? { state: 'synced', lines, aligned } : { state: 'undrawable' };
     }
     if (rec.plainLyrics) {
         const text = String(rec.plainLyrics).split(/\r?\n/).map(clean);

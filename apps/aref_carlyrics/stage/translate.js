@@ -64,7 +64,7 @@ class Translator {
     }
 
     async _run(c, track, entry, lines, key) {
-        const body = JSON.stringify({ title: track.title, artist: track.artist, lines: lines.map((l) => ({ t: l.t, text: l.text })) });
+        const body = JSON.stringify({ title: track.title, artist: track.artist, lines: lines.map((l) => ({ t: Number(l.k || l.t), text: l.text })) });
         const t0 = Date.now();
         let r = null, first = 0;
         while (Date.now() - t0 < GIVE_UP_MS) {
@@ -101,7 +101,7 @@ class Translator {
         const tr = r.translation || {}, ro = r.romanization || {};
         let n = 0, changed = false;
         entry.lines.forEach((l) => {
-            const k = String(l.t);
+            const k = l.k || String(l.t);   // the lyrics' own time (a line moved to its real start keeps it)
             if (tr[k] && l.tr !== tr[k]) { if (!l.tr) l.trAt = Date.now(); l.tr = tr[k]; changed = true; }   // trAt: it fades in
             if (ro[k] && l.ro !== ro[k]) { l.ro = ro[k]; changed = true; }
             if (l.tr) n++;

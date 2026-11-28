@@ -153,12 +153,13 @@ mgu.run({
                     // song's or comes with this song's first time update (below)
                     const last = cur ? cur.duration : 0;
                     cur = { key: key, title: t.title, artist: t.artist, album: t.album, duration: t.duration && t.duration !== last ? t.duration : 0, playing: true, since: Date.now(), lastLen: last };
+                    if (cur.duration) log.info('track length: "' + cur.title + '" by "' + cur.artist + '" = ' + cur.duration + ' ms');
                     clk = null; startAt = Date.now();
                     log.info('track: "' + t.title + '" by "' + t.artist + '" on "' + (t.album || '') + '" (' + Math.round((t.duration || 0) / 1000) + ' s) from ' + t.from);
                 }
                 if (t.duration && t.duration !== cur.duration) {
                     const fresh = t.duration !== cur.lastLen || (t.position != null && t.position < 20000 && (t.positionAt || Date.now()) > cur.since);
-                    if (fresh) cur.duration = t.duration;
+                    if (fresh) { cur.duration = t.duration; log.info('track length: "' + cur.title + '" by "' + cur.artist + '" = ' + t.duration + ' ms'); }   // (the homelab's pack uses it)
                 }
                 if (t.album) cur.album = t.album;
                 if (t.cover) cur.cover = t.cover;

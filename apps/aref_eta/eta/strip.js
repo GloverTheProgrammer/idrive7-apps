@@ -274,7 +274,9 @@ class Strip {
             let r;
             while ((r = re.exec(m[2]))) {
                 if (r[1] === '0' || r[3] !== '1') continue;
-                if (!/^10004f[018]$/.test(r[1]) && slot !== '250') sig.push(slot + ':' + r[1]);
+                // every BMW slot with content (0x250 and 0x200 too: a cluster notification that isn't caught may show
+                // there; Aref marks the moments through Siri), not our own scenes
+                if (!/^10004f[018]$/.test(r[1])) sig.push(slot + ':' + r[1] + (r[2] !== '0' ? '/' + r[2] : ''));
                 if (POPUP_SLOTS.indexOf(slot) < 0 || GUIDANCE.indexOf(r[1].replace(/^0+/, '')) >= 0) continue;
                 const k = slot + ':' + r[1];
                 seen[k] = true;

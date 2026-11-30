@@ -701,6 +701,9 @@ async function runInner(impl) {
             const tick = async () => {
                 timer = null;
                 if (!on || running) return;
+                // covered by an HMI pop-up (the reverse camera, a call): nothing is drawn. The GPU path is off then, so
+                // each frame was a software picture and a PNG for nobody, on a busy head unit (the stutter in reverse)
+                if (ui.hasFocus && !ui.hasFocus(stateName)) { timer = setTimeout(tick, 300); return; }
                 running = true;
                 const t0 = Date.now();
                 try { await fn(); } catch (e) { log.error('loop ' + stateName, e); }

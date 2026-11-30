@@ -139,6 +139,9 @@ mgu.run({
             let catalog = { error: 'not read yet', hits: [] };
             let toast = null;
             const say = (text, ms) => { toast = { text: text, at: Date.now(), until: Date.now() + (ms || 3000) }; };
+            // the volume: BMW's own bar doesn't show over the full-screen page, so a pill of our own (volumeChanged, below)
+            const vol = { last: null, show: null };
+            const VOL_MAX = 60, VOL_HOLD_MS = 1800;
 
             /* ---------- the track, and the clock that follows the car's time in it ---------- */
             let cur = null;           // { key, title, artist, album, duration, playing }
@@ -231,6 +234,20 @@ mgu.run({
                 backdrop(cv, back.a, now, back.P, fullH, x0);
                 cv.fade(base);
             }
+            /**
+             * While the cover loads: a calm tile in the song's own colours, darkened, with a soft light sweeping across it
+             * (no initials: they read as a glitch between songs); the cover fades in over it when it's ready.
+             */
+            function loadingArt(cv, x, y, s, r, P, now) {
+                cv.card(x, y, s, s, r, [[0, G.withAlpha(P.art1, 0.55)], [1, G.withAlpha(P.art2, 0.55)]]);
+                cv.roundRect(x, y, s, s, r, G.withAlpha('#000000', 0.25));
+                const ph = ((now % 1800) / 1800) * 1.6 - 0.3, bx = x + ph * s, bw = s * 0.45;
+                cv.clip(x, y, s, s);
+                cv.gradientRect(bx - bw / 2, y, bw, s, [[0, G.withAlpha(WHITE, 0)], [0.5, G.withAlpha(WHITE, 0.10)], [1, G.withAlpha(WHITE, 0)]]);
+                cv.noclip();
+                busy(now + 60);           // (the sweep moves: frames keep coming while it shows)
+            }
+
             /** the last song's cover under the new one while they crossfade; returns the level to put back (or null) */
             function coverFadeFrom(cv, now, draw) {
                 const f = backFade(now);
@@ -282,7 +299,7 @@ mgu.run({
                 glassRect(cv, cx, cy, s + tw + 52, s + 16, (s + 16) / 2);
                 const cf = coverFadeFrom(cv, now, (pa, pP) => { if (pa) cv.image(ids(pa).art, cx + 8, cy + 8, s, s); else cv.card(cx + 8, cy + 8, s, s, 12, [[0, pP.art1], [1, pP.art2]]); });
                 if (a) cv.image(ids(a).art, cx + 8, cy + 8, s, s);
-                else cv.card(cx + 8, cy + 8, s, s, 12, [[0, P.art1], [1, P.art2]]);
+                else loadingArt(cv, cx + 8, cy + 8, s, 12, P, now);
                 if (cf !== null) cv.fade(cf);
                 cv.text(fit(cv, cur.title, 28, 620, B), cx + s + 26, cy + 44, 28, WHITE, B);
                 cv.text(fit(cv, cur.artist || '', 22, 620, M), cx + s + 26, cy + 74, 22, G.withAlpha(WHITE, 0.66), M);
@@ -425,9 +442,7 @@ mgu.run({
                 const cf = coverFadeFrom(cv, now, (pa, pP) => { if (pa) cv.image(ids(pa).art, x, y, s, s); else cv.card(x, y, s, s, r, [[0, pP.art1], [1, pP.art2]]); });
                 if (a) cv.image(ids(a).art, x, y, s, s);
                 else {
-                    cv.card(x, y, s, s, r, [[0, P.art1], [1, P.art2]]);
-                    const ini = LyricsLib.fold(cur.title).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-                    cv.text(ini, x + s / 2, y + s / 2 + s * 0.13, Math.round(s * 0.36), G.withAlpha(WHITE, 0.92), { font: F_BOLD, align: 'center', literal: true });
+                    loadingArt(cv, x, y, s, r, P, now);
                 }
                 if (cf !== null) cv.fade(cf);
                 const B = { font: F_BOLD, literal: true }, M = { font: F_MED, literal: true };
@@ -531,7 +546,7 @@ mgu.run({
              * word being sung lit left to right. LRCLIB times lines, not words, so each word's moment is estimated from the
              * line's start and its length (about 13 letters a second, ending before the next line starts).
              */
-            const WORD_DIM = 0.42, CHAR_MS = 75, LINE_MIN_MS = 500;
+            const WORD_DIM = 0.42, CHAR_MS = 75, LINE_MIN_MS = 500, FEATHER = 6;
             let wordLay = { key: null, rows: null };
             function sungWords(cv, b, lines, i, p, x0, y, a, clip) {
                 const o = { font: F_BOLD, literal: true }, size = LYR.size;
@@ -575,10 +590,22 @@ mgu.run({
                         if (f >= 1) { cv.alpha(a); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1); return; }
                         cv.alpha(a * WORD_DIM); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1);
                         if (f > 0) {
-                            // the lit part of the word being sung, wiping left to right, inside the lyrics' own clip
-                            cv.clip(x0 + wd.x, by - size, wd.width * f, size * 1.4);
-                            cv.alpha(a * (1 - WORD_DIM)); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1);
-                            cv.noclip(); cv.clip(clip[0], clip[1], clip[2], clip[3]);
+                            // the lit part of the word being sung, wiping left to right with a soft edge, as Apple Music's
+                            // (a gradient, not a cut: a hard edge read as a line through the letter): solid up to the
+                            // edge, then FEATHER slices fading out
+                            const edge = wd.width * f, F = Math.max(10, Math.round(size * 0.5)), solid = Math.max(0, edge - F / 2), lit = a * (1 - WORD_DIM);
+                            if (solid > 0) {
+                                cv.clip(x0 + wd.x, by - size, solid, size * 1.4);
+                                cv.alpha(lit); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1);
+                                cv.noclip(); cv.clip(clip[0], clip[1], clip[2], clip[3]);
+                            }
+                            for (let q = 0; q < FEATHER; q++) {
+                                const sx = solid + q * F / FEATHER;
+                                if (sx >= wd.width) break;
+                                cv.clip(x0 + wd.x + sx, by - size, F / FEATHER + 0.5, size * 1.4);
+                                cv.alpha(lit * (1 - (q + 0.5) / FEATHER)); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1);
+                                cv.noclip(); cv.clip(clip[0], clip[1], clip[2], clip[3]);
+                            }
                         }
                     });
                 });
@@ -666,7 +693,10 @@ mgu.run({
                 } else {
                     LYR.size = LYR_SIZES[settings.get('lyrics_size')] || 50; LYR.lh = Math.round(LYR.size * 1.2); LYR.gap = Math.round(LYR.size * 0.48);
                     const P = nameColours(cur.title + cur.artist), a = artFor(), Q = sideOn() ? geo(A) : geoGlass(A);
-                    setBack(a, P, now); backdropX(cv, now, fullH); if (cv.bgEdge) cv.bgEdge(() => backdropX(cv, now, fullH, -300)); sideBand(a, P); hmiBg(a, P);
+                    // a new song's cover still loading: the last blurred background stays (up to 4 s) and crossfades straight to the
+                    // new one, instead of a flash of the song's own colours in between
+                    if (a || !back.a || now - (cur.since || 0) > 4000) setBack(a, P, now);
+                    backdropX(cv, now, fullH); if (cv.bgEdge) cv.bgEdge(() => backdropX(cv, now, fullH, -300)); sideBand(a, P); hmiBg(a, P);
                     if (Q.glass) glassChrome(cv, Q, a, P, now); else { coverColumn(cv, Q, a, P, now); moreButton(cv, A); }
                     const lyr = lyricsNow();
                     if (settings.get('translation') !== 'off') translator.want(cur, lyr, net.online());
@@ -694,8 +724,24 @@ mgu.run({
                     cv.text(s, W / 2, ty + 32, 22, WHITE, Object.assign({ align: 'center' }, TO));
                     cv.fade(tb);
                 }
+                if (vol.show && Date.now() < vol.show.until + 300) drawVolume(cv, A, vol.show);
                 await ui.image('MAIN_GFX', cv);
             }));
+            /** The volume pill: top centre, glass like the page's, a speaker, the level as a bar and its number. */
+            function drawVolume(cv, A, v) {
+                const t = Date.now(), b = cv.fade();
+                cv.fade(b * Math.min(easeOut((t - v.at) / 200), easeOut((v.until + 300 - t) / 300)));
+                const w = 380, h = 58, x = Math.round(A.x + (A.w - w) / 2), y = A.y + 20, M = { font: F_MED, literal: true };
+                glassRect(cv, x, y, w, h, h / 2);
+                // the speaker: a small box and its cone
+                cv.roundRect(x + 26, y + 23, 8, 12, 2, WHITE);
+                cv.convex([[x + 32, y + 23], [x + 42, y + 15], [x + 42, y + 43], [x + 32, y + 35]], WHITE);
+                const bx = x + 60, bw = w - 60 - 66, by = y + h / 2 - 4, f = Math.max(0, Math.min(1, v.n / VOL_MAX));
+                cv.roundRect(bx, by, bw, 8, 4, G.withAlpha(WHITE, 0.25));
+                if (f > 0) cv.roundRect(bx, by, Math.max(8, bw * f), 8, 4, WHITE);
+                cv.text(String(v.n), x + w - 26, y + 38, 24, WHITE, Object.assign({ align: 'right' }, M));
+                cv.fade(b);
+            }
 
             /* ---------- home-screen widget: the song and the line playing ---------- */
             HW.start(ctx, () => {
@@ -807,7 +853,11 @@ mgu.run({
                 try {
                     const vp = await ctx.signals.proxy('org.genivi.am.commandinterface.CommandControl', '1');
                     await ctx.signals.on(vp, 'volumeChanged', guard('volume', (v) => {
-                        log.info('volume: ' + JSON.stringify(v) + (cur ? ' (' + (cur.playing ? 'playing' : 'paused') + ')' : ''));
+                        const n = Number(v && v.volume);
+                        if (!isFinite(n) || (v && v.sinkID !== undefined && v.sinkID !== 1)) return;
+                        // only a real change shows (pausing sends the same level again); the first value is just kept
+                        if (vol.last !== null && n !== vol.last) { vol.show = { n: n, at: vol.show && Date.now() - vol.show.until < 0 ? vol.show.at : Date.now(), until: Date.now() + VOL_HOLD_MS }; busy(Date.now() + VOL_HOLD_MS + 400); }
+                        vol.last = n;
                     }), log);
                     log.info('volume: watching');
                 } catch (e) { log.info('volume: not available (' + e.message + ')'); }

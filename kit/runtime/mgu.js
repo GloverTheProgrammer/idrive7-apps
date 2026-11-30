@@ -98,6 +98,21 @@ class Settings {
         this.listeners = [];
         for (const s of this.schema) this.values[s.key] = s.default;
         try { Object.assign(this.values, JSON.parse(fs.readFileSync(this.file, 'utf8'))); } catch (e) {}
+        // the settings back after a reinstall: an install gets a new app folder with empty data (the Store's repair
+        // after a crash, an update: Aref's choices kept going back to the defaults). The owner's homelab keeps the
+        // last saved copy and puts it here as settings.restore.json; it's taken when this folder's own settings were
+        // never saved here (_dir: the app folder that saved them)
+        this.here = path.basename(path.dirname(DATA_DIR));
+        try {
+            const rf = path.join(DATA_DIR, 'settings.restore.json');
+            const back = JSON.parse(fs.readFileSync(rf, 'utf8'));
+            if (back && typeof back === 'object' && this.values._dir !== this.here && back._dir !== this.here) {
+                Object.assign(this.values, back);
+                this.values._dir = this.here;
+                fs.writeFileSync(this.file, JSON.stringify(this.values, null, 1));
+                log.info('settings: put back from the last saved copy (' + (back._dir || 'an earlier install') + ')');
+            }
+        } catch (e) { /* no copy */ }
         // one-time move of saved settings to the new default theme (M Tricolour); later choices are kept
         const th = this.item('theme');
         if (th && fs.existsSync(this.file) && this.values._themeV !== 2) {
@@ -122,6 +137,7 @@ class Settings {
     get(key) { return this.values[key]; }
     set(key, value) {
         this.values[key] = value;
+        this.values._dir = this.here;          // saved by this install (settings.restore.json isn't taken over it)
         try { fs.writeFileSync(this.file, JSON.stringify(this.values, null, 1)); } catch (e) { log.warn('settings save: ' + e); }
         this.listeners.forEach((fn) => { try { fn(key, value); } catch (e) { log.error(e); } });
     }

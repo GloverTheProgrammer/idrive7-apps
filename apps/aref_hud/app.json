@@ -1,0 +1,148 @@
+{
+  "id": "aref_hud",
+  "title": "HUD",
+  "description": "Aref's head-up display in one app: while the engine warms up a rev bar whose redline climbs with the oil temperature, then \"Warmed up\"; parked, the Store's installs, the network and the battery. Settings come back after a reinstall. Read-only.",
+  "version": "0.1.0",
+  "vendor": "aref",
+  "loggingId": "OARA",
+  "mguAppStartType": "autostart",
+  "signals": {
+    "de.bmw.infotainment.vehicle.CDS": {
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs",
+      "statusBattery2": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "_optional": "the selector position (P): the parked view",
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "HUD",
+      "buttons": [
+        [
+          "BTN_PREVIEW",
+          "Preview on the HUD"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "settingsMenu": "hmi",
+  "settings": [
+    {
+      "key": "warmup",
+      "label": "Warm-up rev bar while the engine is cold",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "warm_oil",
+      "label": "Warm at oil temperature",
+      "type": "choice",
+      "default": "80",
+      "options": [
+        [
+          "70",
+          "158 F (70 C)"
+        ],
+        [
+          "80",
+          "176 F (80 C)"
+        ],
+        [
+          "90",
+          "194 F (90 C)"
+        ]
+      ]
+    },
+    {
+      "key": "cold_redline",
+      "label": "Redline while cold",
+      "type": "choice",
+      "default": "4500",
+      "options": [
+        [
+          "4000",
+          "4,000 rpm"
+        ],
+        [
+          "4500",
+          "4,500 rpm"
+        ],
+        [
+          "5000",
+          "5,000 rpm"
+        ]
+      ]
+    },
+    {
+      "key": "redline",
+      "label": "Redline when warm",
+      "type": "choice",
+      "default": "7000",
+      "options": [
+        [
+          "6500",
+          "6,500 rpm"
+        ],
+        [
+          "7000",
+          "7,000 rpm"
+        ]
+      ]
+    },
+    {
+      "key": "parked",
+      "label": "Parked: Store installs, network, battery",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "units",
+      "label": "Temperatures",
+      "type": "choice",
+      "default": "F",
+      "options": [
+        [
+          "F",
+          "Fahrenheit"
+        ],
+        [
+          "C",
+          "Celsius"
+        ]
+      ]
+    }
+  ],
+  "settingsPages": [
+    [
+      "WARMUP",
+      "Warm-up",
+      [
+        "warmup",
+        "warm_oil",
+        "cold_redline",
+        "redline",
+        "units"
+      ]
+    ],
+    [
+      "PARKED",
+      "Parked",
+      [
+        "parked"
+      ]
+    ]
+  ]
+}

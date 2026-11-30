@@ -1,0 +1,111 @@
+'use strict';
+/**
+ * HUD - Aref's head-up display in one app (in place of four: woodr's HUD, Warm-Up HUD, Dev HUD and Launch, whose
+ * ideas these are; this is its own code). On cluster-render's 'hud' target, one image layer inside the part of the
+ * HUD that is clear of BMW's content:
+ *   - engine running and the oil below "warm": "Warming up", the oil temperature, and a rev bar whose limit marker
+ *     climbs from the cold redline to the warm one as the oil warms; then "Warmed up" for 4 s, once a drive
+ *   - parked (selector in P): the Store's install in progress, the network, the car battery's charge
+ * Settings come back after a reinstall (kit: settings.restore.json from the homelab). Read-only: no requests to any
+ * control unit, the Store's socket read only.
+ */
+const mgu = require('./kit/mgu');
+const Car = require('./kit/car');
+const CR = require('./kit/cluster_render');
+const D = require('./draw');
+const { Store } = require('./store');
+
+const SLOT = { x: 220, y: 185 };        // the HUD's clear part (800 x 480 target), as measured by woodr on this car
+const READY_MS = 4000, TICK_MS = 250, RPM_STEP = 250;
+
+mgu.run({
+    async start(ctx) {
+        const { ui, settings, log } = ctx;
+        const guard = (name, fn) => function () { try { return fn.apply(this, arguments); } catch (e) { log.error('error in ' + name + ': ' + (e && e.stack || e)); return undefined; } };
+        const car = new Car(ctx, ['rpm', 'temps', 'speed', 'gear'], { demo: false });
+        const store = new Store(log); store.start();
+        let battery = null;
+        ctx.signals.watch('de.bmw.infotainment.vehicle.CDS', '1', {
+            statusBattery2: (v) => { const c = v && v.conditionBatteryChargingCondition; if (typeof c === 'number' && c >= 0 && c <= 100) battery = c; },
+        }, log).catch((e) => log.warn('battery: ' + e.message));
+
+        // the HUD layer
+        let cr = null, ref = null, shownKey = null, visible = false, lastDraw = 0;
+        const c = CR.loadClient();
+        if (c.error) log.warn('hud: ' + c.text);
+        else {
+            cr = new c.ClusterRender('aref_hud', c.sock);
+            cr.on('ready', () => { log.info('hud: connected'); shownKey = null; });
+            cr.on('refused', (op, r, why) => log.warn('hud: refused ' + op + ': ' + why));
+            ref = cr.image({ target: 'hud', klass: 'overlay', z: 3, x: SLOT.x, y: SLOT.y, w: D.W, h: D.H, iw: D.W, ih: D.H, sampling: 'bilinear', fps: 4, visible: false });
+            cr.connect();
+        }
+
+        // this drive's warm-up: 'cold' while warming, 'ready' (until READY_MS), 'done'
+        let phase = null, readyAt = 0, previewUntil = 0;
+        const num = (k, d) => Number(settings.get(k)) || d;
+        const temp = (cDeg) => (settings.get('units') === 'C' ? Math.round(cDeg) + ' C' : Math.round(cDeg * 9 / 5 + 32) + ' F');
+
+        function view(now) {
+            const d = car.data(), rpm = d.rpm || 0, oil = d.oil;
+            const running = rpm > 300;
+            if (!running && phase === 'done' && (d.speed || 0) < 1) phase = null;            // a new start warms up again
+            const warmAt = num('warm_oil', 80);
+            if (settings.get('warmup') !== false && running && typeof oil === 'number') {
+                if (oil < warmAt && phase !== 'done') phase = 'cold';
+                else if (oil >= warmAt && phase === 'cold') { phase = 'ready'; readyAt = now; log.info('hud: warmed up (oil ' + Math.round(oil) + ' C)'); }
+            }
+            if (phase === 'ready' && now - readyAt > READY_MS) phase = 'done';
+            if (phase === 'cold') {
+                const cold = num('cold_redline', 4500), red = num('redline', 7000);
+                const f = Math.max(0, Math.min(1, (oil - 40) / Math.max(1, warmAt - 40)));
+                const limit = Math.round((cold + (red - cold) * f) / 100) * 100;
+                const r = Math.round(rpm / RPM_STEP) * RPM_STEP;
+                return { key: 'w' + r + '|' + limit + '|' + Math.round(oil), draw: () => D.warm({ rpm: r, limit: limit, redline: red, oilText: 'Oil ' + temp(oil) }) };
+            }
+            if (phase === 'ready') return { key: 'ready', draw: () => D.ready() };
+            const parked = d.stage === 'P' && (d.speed || 0) < 1;
+            if ((parked && settings.get('parked') !== false) || now < previewUntil) {
+                const rows = [], job = store.job(), n = store.net();
+                if (job) rows.push({ label: 'Store', text: job.f !== null ? Math.round(job.f * 100) + '%' : job.phase, f: job.f, tone: 'ok' });
+                rows.push(n ? { label: n.kind === 'wifi' ? 'Wi-Fi' : 'Network', text: n.online ? (n.name || 'online') : 'offline', f: null, tone: n.online ? 'ok' : 'off' }
+                    : { label: 'Network', text: 'unknown', f: null, tone: 'off' });
+                if (battery !== null) rows.push({ label: 'Battery', text: battery + '%', f: battery / 100, tone: battery < 30 ? 'warn' : 'ok' });
+                return { key: 'p' + JSON.stringify(rows), draw: () => D.parked(rows) };
+            }
+            return null;
+        }
+
+        setInterval(guard('hud', () => {
+            if (!cr || !ref) return;
+            const now = Date.now(), v = view(now);
+            if (!v) { if (visible) { visible = false; cr.set(ref, { visible: false }); shownKey = null; } return; }
+            if (v.key !== shownKey && now - lastDraw >= TICK_MS) {
+                shownKey = v.key; lastDraw = now;
+                cr.pixels(ref, null, v.draw().d);
+            }
+            if (!visible) { visible = true; cr.set(ref, { visible: true }); }
+        }), TICK_MS);
+
+        ui.onClick('BTN_PREVIEW', guard('preview', () => { previewUntil = Date.now() + 10000; }));
+
+        // the app's own screen: what the HUD would show now
+        ctx.loop('MAIN', 2, guard('main', async () => {
+            const cv = ctx.canvas(1600, 520), d = car.data(), n = store.net(), job = store.job();
+            cv.fillRect(0, 0, 1600, 520, '#05070a');
+            const T = { font: 'bold', literal: true }, L = { font: 'label', literal: true };
+            cv.text('HUD', 60, 90, 44, '#ffffff', T);
+            const lines = [
+                'Engine ' + (d.rpm > 300 ? 'running, ' + Math.round(d.rpm) + ' rpm' : 'off') + (typeof d.oil === 'number' ? ',  oil ' + temp(d.oil) : ''),
+                'Warm-up: ' + (phase || 'waiting') + ',  warm at ' + temp(num('warm_oil', 80)),
+                'Selector ' + (d.stage || '?') + ',  ' + Math.round(d.speed || 0) + ' km/h',
+                'Store: ' + (job ? job.title + ' ' + job.phase + (job.f !== null ? ' ' + Math.round(job.f * 100) + '%' : '') : 'idle'),
+                'Network: ' + (n ? (n.online ? 'online' : 'offline') + (n.name ? ' (' + n.name + ')' : '') : 'unknown'),
+                'Battery: ' + (battery !== null ? battery + '%' : 'unknown'),
+                'HUD layer: ' + (cr ? (visible ? 'showing' : 'hidden') : 'no cluster renderer'),
+            ];
+            lines.forEach((t, i) => cv.text(t, 60, 160 + i * 46, 28, i === 6 ? '#9aa4b2' : '#e6e9ef', L));
+            await ui.image('MAIN_GFX', cv);
+        }));
+    },
+});

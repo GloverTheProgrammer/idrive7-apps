@@ -435,14 +435,15 @@ function play(words, real, sc) {
         case OP.LAYER: { const L = layerById.get(u[i]); if (L) cv.blit(softLayer(L), S(f[i + 1]), S(f[i + 2])); i += 3; break; }
         case OP.IMAGE: { const im = imageById.get(u[i]); if (im && cv.drawImage) cv.drawImage(im.data, im.w, im.h, S(f[i + 2]), S(f[i + 3]), S(f[i + 4]), S(f[i + 5])); i += 6; break; }
         case OP.VIDEO: i += 6; break;              // (software path: no video frames; nothing drawn)
-        case OP.CLIP: clip = [f[i], f[i + 1], f[i + 2], f[i + 3]]; i += 4; break;     // (software path: ignored)
-        case OP.NOCLIP: clip = null; break;
+        // software path: text keeps to the clip (the word light's slices); other shapes ignore it
+        case OP.CLIP: clip = [S(f[i]), S(f[i + 1]), S(f[i] + f[i + 2]), S(f[i + 1] + f[i + 3])]; real._clip = clip; i += 4; break;
+        case OP.NOCLIP: clip = null; real._clip = null; break;
         case OP.ALPHA: alpha = f[i]; i += 1; break;
         case OP.XF: cv = f[i] > 0 ? NOP : real; i += 3; break;
-        default: return real;
+        default: real._clip = null; return real;
         }
     }
-    void clip;
+    real._clip = null;
     return real;
 }
 

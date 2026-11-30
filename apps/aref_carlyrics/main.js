@@ -485,9 +485,10 @@ mgu.run({
                     // under the line, as Apple Music: its pronunciation and / or its English (Settings > Translation)
                     const subs = [];
                     if (rows.length && (mode === 'ro' || mode === 'both') && l.ro) wrap(cv, l.ro, SUB.size, w, 2, sopt).forEach((r) => subs.push(r));
+                    const nRo = subs.length;          // the pronunciation rows come first (they follow the singing)
                     if (rows.length && (mode === 'en' || mode === 'both') && l.tr) wrap(cv, l.tr, SUB.size, w, 3, sopt).forEach((r) => subs.push(r));
                     if (subs.length) h += SUB.pad + subs.length * SUB.lh;
-                    blocks.push({ rows: rows, subs: subs, top: y, h: h, line: l });
+                    blocks.push({ rows: rows, subs: subs, nRo: nRo, top: y, h: h, line: l });
                     y += h + LYR.gap;
                 });
                 laid = { lines: lines, w: w, blocks: blocks, size: LYR.size, mode: mode, trv: translator.ver };
@@ -500,8 +501,19 @@ mgu.run({
                 const S = subSize(), o = { font: F_MED, literal: true }, y0 = y + b.rows.length * LYR.lh + S.pad;
                 // just arrived (live translation): it fades in
                 if (b.line && b.line.trAt) { const k = easeOut((Date.now() - b.line.trAt) / SUB_IN_MS); a *= k; if (k < 1) busy(Date.now() + 50); }
+                // the line being sung: its pronunciation lights left to right with the singing (the line itself may go right
+                // to left); the English under it stays as it is
+                const live = wordFrac.line && wordFrac.line === b.line && settings.get('word_highlight') !== false;
+                const roW = live ? b.subs.slice(0, b.nRo || 0).map((r) => cv.textWidth(r, S.size, o)) : [];
+                let left = live ? wordFrac.f * roW.reduce((q, v) => q + v, 0) : 0;
                 b.subs.forEach((r, k) => {
                     const by = y0 + k * S.lh + Math.round(S.size * 0.8);
+                    if (live && k < (b.nRo || 0)) {
+                        cv.alpha(a * 0.72 * WORD_DIM); cv.text(r, x, by, S.size, WHITE, o); cv.alpha(1);
+                        if (left > 0) sweep(cv, r, x, by, S.size, o, roW[k], Math.min(roW[k] + S.size, left), a * 0.72 * (1 - WORD_DIM), false, sweepClip);
+                        left -= roW[k];
+                        return;
+                    }
                     cv.alpha(a * 0.72); cv.text(r, x, by, S.size, WHITE, o); cv.alpha(1);
                 });
             }
@@ -521,6 +533,7 @@ mgu.run({
                 const top = Q.top || Q.A.y, bottom = Q.bottom || Q.A.bottom, anchor = top + Math.round((bottom - top) * (Q.glass ? 0.22 : 0.3));
                 const fadeIn = easeOut((now - (glide.fat || glide.at)) / FADE_MS);
                 cv.clip(Q.LX - 20, top, W - (Q.LX - 20), bottom - top);
+                sweepClip = [Q.LX - 20, top, W - (Q.LX - 20), bottom - top];
                 const first = Math.max(0, i - 3);
                 for (let j = first; j < B.length; j++) {
                     const b = B[j], y = anchor + b.top - scrollOf(glide, Math.max(0, j - i), now);
@@ -546,7 +559,33 @@ mgu.run({
              * word being sung lit left to right. LRCLIB times lines, not words, so each word's moment is estimated from the
              * line's start and its length (about 13 letters a second, ending before the next line starts).
              */
-            const WORD_DIM = 0.42, CHAR_MS = 75, LINE_MIN_MS = 500, FEATHER = 6;
+            // Apple Music's word light, from a frame-by-frame look at its lyrics (Nov 30): the unsung letters at about half
+            // white, the sung ones full white, and between them a smooth gradient about a letter wide, no steps
+            const WORD_DIM = 0.5, CHAR_MS = 75, LINE_MIN_MS = 500, FEATHER = 20;
+            let wordFrac = { line: null, f: 0 };    // how far through the line being sung (0-1), for its pronunciation line
+            let sweepClip = null;                    // the lyrics' clip (drawSynced), put back after each sweep slice
+            /**
+             * text lit from one side up to edge px (rtl: from the right), with a smooth gradient FEATHER slices wide
+             * (smoothstep), over the same text already drawn dim; clip: the lyrics' own clip to restore.
+             */
+            function sweep(cv, str, x, by, size, o, width, edge, lit, rtl, clip) {
+                const F = Math.max(12, Math.round(size * 0.6)), solid = Math.max(0, edge - F / 2);
+                const restore = () => { cv.noclip(); if (clip) cv.clip(clip[0], clip[1], clip[2], clip[3]); };
+                // slices meet on whole pixels (no overlap, no gap): overlapping slices drew faint bright seams
+                const edge2 = (from) => Math.round(rtl ? x + width - from : x + from);
+                const band = (f0, f1, al) => {
+                    const p0 = edge2(f0), p1 = edge2(f1), lo = Math.min(p0, p1), w = Math.abs(p1 - p0);
+                    if (w < 1 || al <= 0) return;
+                    cv.clip(lo, by - size, w, size * 1.5); cv.alpha(al); cv.text(str, x, by, size, WHITE, o); cv.alpha(1); restore();
+                };
+                if (solid > 0) band(0, solid, lit);
+                for (let q = 0; q < FEATHER; q++) {
+                    const s0 = solid + q * F / FEATHER;
+                    if (s0 >= width) break;
+                    const u = (q + 0.5) / FEATHER;
+                    band(s0, Math.min(width + 1, s0 + F / FEATHER), lit * (1 - u * u * (3 - 2 * u)));
+                }
+            }
             const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
             let wordLay = { key: null, rows: null };
             function sungWords(cv, b, lines, i, p, x0, y, a, clip) {
@@ -590,32 +629,14 @@ mgu.run({
                         }
                     }
                 }
+                wordFrac = { line: lines[i], f: Math.max(0, Math.min(1, done / Math.max(1, wordLay.chars))) };
                 wordLay.rows.forEach((row, k) => {
                     const by = y + k * LYR.lh + Math.round(size * 0.8);
                     row.forEach((wd) => {
                         const f = Math.max(0, Math.min(1, (done - wd.c0) / Math.max(1, wd.c1 - wd.c0)));
                         if (f >= 1) { cv.alpha(a); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1); return; }
                         cv.alpha(a * WORD_DIM); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1);
-                        if (f > 0) {
-                            // the lit part of the word being sung, wiping left to right with a soft edge, as Apple Music's
-                            // (a gradient, not a cut: a hard edge read as a line through the letter): solid up to the
-                            // edge, then FEATHER slices fading out
-                            const edge = wd.width * f, F = Math.max(10, Math.round(size * 0.5)), solid = Math.max(0, edge - F / 2), lit = a * (1 - WORD_DIM);
-                            // right to left: the same, mirrored (the lit part grows from the word's right edge)
-                            const at = (from, w) => (wd.rtl ? x0 + wd.x + wd.width - from - w : x0 + wd.x + from);
-                            if (solid > 0) {
-                                cv.clip(at(0, solid), by - size, solid, size * 1.4);
-                                cv.alpha(lit); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1);
-                                cv.noclip(); cv.clip(clip[0], clip[1], clip[2], clip[3]);
-                            }
-                            for (let q = 0; q < FEATHER; q++) {
-                                const sx = solid + q * F / FEATHER;
-                                if (sx >= wd.width) break;
-                                cv.clip(at(sx, F / FEATHER + 0.5), by - size, F / FEATHER + 0.5, size * 1.4);
-                                cv.alpha(lit * (1 - (q + 0.5) / FEATHER)); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1);
-                                cv.noclip(); cv.clip(clip[0], clip[1], clip[2], clip[3]);
-                            }
-                        }
+                        if (f > 0) sweep(cv, wd.w, x0 + wd.x, by, size, o, wd.width, wd.width * f, a * (1 - WORD_DIM), wd.rtl, clip);
                     });
                 });
             }

@@ -453,10 +453,12 @@ class Canvas {
     _blit(f, gx, gy, gw, gh, dx, dy, scale, c) {
         const A = f.alpha, AW = f.atlasW;
         const tw = gw * scale, th = gh * scale;
-        const x0 = Math.floor(dx), y0 = Math.floor(dy);
-        for (let py = Math.max(0, y0); py < Math.min(this.h, Math.ceil(dy + th)); py++) {
+        const x0 = Math.floor(dx), y0 = Math.floor(dy), K = this._clip;      // _clip: [x0, y0, x1, y1] (record.play)
+        const cx0 = K ? Math.max(0, Math.ceil(K[0] - 0.5)) : 0, cy0 = K ? Math.max(0, Math.ceil(K[1] - 0.5)) : 0;
+        const cx1 = K ? Math.min(this.w, Math.ceil(K[2] - 0.5)) : this.w, cy1 = K ? Math.min(this.h, Math.ceil(K[3] - 0.5)) : this.h;
+        for (let py = Math.max(cy0, y0); py < Math.min(cy1, Math.ceil(dy + th)); py++) {
             const sy = (py + 0.5 - dy) / scale - 0.5;
-            for (let px = Math.max(0, x0); px < Math.min(this.w, Math.ceil(dx + tw)); px++) {
+            for (let px = Math.max(cx0, x0); px < Math.min(cx1, Math.ceil(dx + tw)); px++) {
                 const sx = (px + 0.5 - dx) / scale - 0.5;
                 const ix = Math.floor(sx), iy = Math.floor(sy), fx = sx - ix, fy = sy - iy;
                 const at = (xx, yy) => (xx < 0 || yy < 0 || xx >= gw || yy >= gh) ? 0 : A[(gy + yy) * AW + gx + xx];

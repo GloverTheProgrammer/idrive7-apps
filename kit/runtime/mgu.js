@@ -565,7 +565,8 @@ function wireSettings(ctx) {
     const ascii = (x) => String(x).replace(/[\u00b7\u2022]/g, ',').replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[^\x20-\x7e]/g, '');
     const summary = (keys) => ascii(keys.map((k) => { const s = schema.find((x) => x.key === k); if (!s) return null;
         return s.type === 'bool' ? (settings.get(k) ? s.short || s.label.split(/[(:]/)[0].trim() : null) : settings.display(k); }).filter(Boolean).join(', '));
-    const refreshPages = () => Promise.all(pages.map((pg) => ui.cells('SETPAGE_' + String(pg[0]).toUpperCase(), 0, { Text1stRow: ascii(pg[1]), Text2ndRow: summary(pg[2]) })));
+    // (the page rows are fixed labels now: nothing is written to them; build.py)
+    const refreshPages = () => Promise.resolve();
     pages.forEach((pg) => ui.onClick('SETPAGE_' + String(pg[0]).toUpperCase(), () => refresh().then(() => ui.open('SETTINGS_' + String(pg[0]).toUpperCase()))));
     const refresh = () => Promise.all([refreshPages()].concat(schema.map((s) => {
         const comp = 'SET_' + s.key.toUpperCase();

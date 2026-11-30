@@ -547,6 +547,7 @@ mgu.run({
              * line's start and its length (about 13 letters a second, ending before the next line starts).
              */
             const WORD_DIM = 0.42, CHAR_MS = 75, LINE_MIN_MS = 500, FEATHER = 6;
+            const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
             let wordLay = { key: null, rows: null };
             function sungWords(cv, b, lines, i, p, x0, y, a, clip) {
                 const o = { font: F_BOLD, literal: true }, size = LYR.size;
@@ -556,12 +557,18 @@ mgu.run({
                     let c = 0;
                     const sp = cv.textWidth(' ', size, o);
                     wordLay = { key: key, chars: 0, rows: b.rows.map((row) => {
+                        // a right-to-left row (Arabic, Hebrew): its first word at the right end, as the whole row is drawn,
+                        // and each word lights from its right edge (it was laid out left to right: the line read backwards)
+                        const rtl = RTL.test(row);
                         let x = 0;
-                        return row.split(' ').filter(Boolean).map((w) => {
-                            const ww = cv.textWidth(w, size, o), out = { w: w, x: x, width: ww, c0: c, c1: c + w.length };
+                        const ws = row.split(' ').filter(Boolean).map((w) => {
+                            const ww = cv.textWidth(w, size, o), out = { w: w, x: x, width: ww, c0: c, c1: c + w.length, rtl: rtl };
                             x += ww + sp; c += w.length + 1;
                             return out;
                         });
+                        const rowW = Math.max(0, x - sp);
+                        if (rtl) ws.forEach((wd) => { wd.x = rowW - wd.x - wd.width; });
+                        return ws;
                     }) };
                     wordLay.chars = c;
                 }
@@ -594,15 +601,17 @@ mgu.run({
                             // (a gradient, not a cut: a hard edge read as a line through the letter): solid up to the
                             // edge, then FEATHER slices fading out
                             const edge = wd.width * f, F = Math.max(10, Math.round(size * 0.5)), solid = Math.max(0, edge - F / 2), lit = a * (1 - WORD_DIM);
+                            // right to left: the same, mirrored (the lit part grows from the word's right edge)
+                            const at = (from, w) => (wd.rtl ? x0 + wd.x + wd.width - from - w : x0 + wd.x + from);
                             if (solid > 0) {
-                                cv.clip(x0 + wd.x, by - size, solid, size * 1.4);
+                                cv.clip(at(0, solid), by - size, solid, size * 1.4);
                                 cv.alpha(lit); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1);
                                 cv.noclip(); cv.clip(clip[0], clip[1], clip[2], clip[3]);
                             }
                             for (let q = 0; q < FEATHER; q++) {
                                 const sx = solid + q * F / FEATHER;
                                 if (sx >= wd.width) break;
-                                cv.clip(x0 + wd.x + sx, by - size, F / FEATHER + 0.5, size * 1.4);
+                                cv.clip(at(sx, F / FEATHER + 0.5), by - size, F / FEATHER + 0.5, size * 1.4);
                                 cv.alpha(lit * (1 - (q + 0.5) / FEATHER)); cv.text(wd.w, x0 + wd.x, by, size, WHITE, o); cv.alpha(1);
                                 cv.noclip(); cv.clip(clip[0], clip[1], clip[2], clip[3]);
                             }

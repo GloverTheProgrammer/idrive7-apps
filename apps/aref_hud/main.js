@@ -85,10 +85,15 @@ mgu.run({
             const now = Date.now(), v = view(now);
             if (!v) { if (visible) { visible = false; cr.set(ref, { visible: false }); shownKey = null; } return; }
             if (v.key !== shownKey && now - lastDraw >= TICK_MS) {
-                shownKey = v.key; lastDraw = now;
-                cr.pixels(ref, null, v.draw().d);
+                lastDraw = now;
+                // the renderer takes a Buffer (0.1/0.2 passed the canvas' Uint8Array: "px.copy is not a function", and
+                // the layer then showed whatever its memory held: the glitches on Nov 30)
+                const d = v.draw().d;
+                try { cr.pixels(ref, null, Buffer.from(d.buffer, d.byteOffset, d.length)); shownKey = v.key; }
+                catch (e) { log.warn('hud: picture not sent: ' + e.message); return; }
             }
-            if (!visible) { visible = true; cr.set(ref, { visible: true }); }
+            // shown only with a picture of what it should show sent: never an empty or stale layer
+            if (!visible && shownKey === v.key) { visible = true; cr.set(ref, { visible: true }); }
         }), TICK_MS);
 
         ui.onClick('BTN_PREVIEW', guard('preview', () => { previewUntil = Date.now() + 10000; }));

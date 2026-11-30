@@ -210,8 +210,10 @@ def build_ui(spec, language='en'):
     def settings_items(items, keys=None, menu=False):
         if menu and spec.get('settingsPages'):
             for pid, ptitle, _ in spec['settingsPages']:
-                items.append(comp('tworow', 'SETPAGE_' + pid.upper(), rows=[{'Text1stRow': {'value': hmi_text(ptitle), 'type': 'Text'},
-                                                                             'Text2ndRow': {'value': '', 'type': 'Text'}}]))
+                # a plain one-row button with a fixed label (as BMW's own menus): a two-row button whose second row the
+                # app rewrote with the page's values was refused by the HMI (INVALID_MODELID), and the refused update
+                # blocked every later one (Settings didn't open, BMW's bar stayed: Nov 27-30)
+                items.append(comp('button', 'SETPAGE_' + pid.upper(), rows=[text_row('SETPAGE_' + pid.upper(), ptitle)]))
         for s in spec['settings']:
             # a page shows its own keys, in the page's order below; the main list shows those on no page
             if keys is not None and s['key'] not in keys:

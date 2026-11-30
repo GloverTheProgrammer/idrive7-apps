@@ -5,7 +5,7 @@
  * HUD that is clear of BMW's content:
  *   - engine running and the oil below "warm": "Warming up", the oil temperature, and a rev bar whose limit marker
  *     climbs from the cold redline to the warm one as the oil warms; then "Warmed up" for 4 s, once a drive
- *   - parked (selector in P): the Store's install in progress, the network, the car battery's charge
+ *   - stopped (or always, or only in Park: a setting): the Store's install in progress, the network, the battery
  * Settings come back after a reinstall (kit: settings.restore.json from the homelab). Read-only: no requests to any
  * control unit, the Store's socket read only.
  */
@@ -16,7 +16,7 @@ const D = require('./draw');
 const { Store } = require('./store');
 
 const SLOT = { x: 220, y: 185 };        // the HUD's clear part (800 x 480 target), as measured by woodr on this car
-const READY_MS = 4000, TICK_MS = 250, RPM_STEP = 250;
+const READY_MS = 4000, TICK_MS = 250, RPM_STEP = 250, STOP_MS = 1500;   // stopped this long: the info shows
 
 mgu.run({
     async start(ctx) {
@@ -42,7 +42,7 @@ mgu.run({
         }
 
         // this drive's warm-up: 'cold' while warming, 'ready' (until READY_MS), 'done'
-        let phase = null, readyAt = 0, previewUntil = 0;
+        let phase = null, readyAt = 0, previewUntil = 0, stillSince = 0;
         const num = (k, d) => Number(settings.get(k)) || d;
         const temp = (cDeg) => (settings.get('units') === 'C' ? Math.round(cDeg) + ' C' : Math.round(cDeg * 9 / 5 + 32) + ' F');
 
@@ -64,8 +64,12 @@ mgu.run({
                 return { key: 'w' + r + '|' + limit + '|' + Math.round(oil), draw: () => D.warm({ rpm: r, limit: limit, redline: red, oilText: 'Oil ' + temp(oil) }) };
             }
             if (phase === 'ready') return { key: 'ready', draw: () => D.ready() };
-            const parked = d.stage === 'P' && (d.speed || 0) < 1;
-            if ((parked && settings.get('parked') !== false) || now < previewUntil) {
+            // Settings > Show the Store, network and battery: when stopped (speed ~0 for STOP_MS: red lights too), only
+            // in Park, always, or never
+            const when = settings.get('info_when') || 'stopped', still = (d.speed || 0) < 1.5;
+            if (!still) stillSince = 0; else if (!stillSince) stillSince = now;
+            const show = when === 'always' || (when === 'stopped' && still && now - stillSince > STOP_MS) || (when === 'park' && d.stage === 'P' && still);
+            if (show || now < previewUntil) {
                 const rows = [], job = store.job(), n = store.net();
                 if (job) rows.push({ label: 'Store', text: job.f !== null ? Math.round(job.f * 100) + '%' : job.phase, f: job.f, tone: 'ok' });
                 rows.push(n ? { label: n.kind === 'wifi' ? 'Wi-Fi' : 'Network', text: n.online ? (n.name || 'online') : 'offline', f: null, tone: n.online ? 'ok' : 'off' }

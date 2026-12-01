@@ -450,9 +450,39 @@ async function tires() {
     console.log(fs.readFileSync(path.join(h.ctx.dataDir, 'tires.log'), 'utf8').split('\n').filter((l) => /WRITE|DSC|ALARM/.test(l)).join('\n'));
 }
 
+async function startClimate() {
+    const signals = {
+        watch: (iface, inst, h) => {
+            if (/ClimateMaster/.test(iface)) { h.statusAvailableTemperature && h.statusAvailableTemperature({ priorityClientID: 0 }); h.parkingFunctionsRES && h.parkingFunctionsRES(true); }
+            if (/Vehicle2/.test(iface) && h.statusCarSpeed2) h.statusCarSpeed2({ speedVehicleCentreOfGravity: 0 });
+            return Promise.resolve({ available: true, proxy: /ClimateMaster/.test(iface) ? {} : null });
+        },
+        call: async () => ({ acceptance: [{ accepted: 'IS_ACCEPTED', operationZone: 1 }] }),
+        loadConfig: () => { throw new Error('PC'); },
+    };
+    for (const v of [{ name: 'main', settings: {} }, { name: 'warm', settings: { temp: '78', seat_driver: '3', seat_passenger: '2', wheel: '1' } }]) {
+        const h = harness('aref_startclimate', { signals, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 }, settings: v.settings });
+        await h.ready();
+        await h.shot('MAIN', v.name + '.png');
+    }
+}
+
+async function hudApp() {
+    const signals = {
+        watch: (iface, inst, h) => {
+            if (/CDS/.test(iface)) { h.statusBattery2 && h.statusBattery2({ conditionBatteryChargingCondition: 86 }); }
+            return Promise.resolve({ available: true, proxy: null });
+        },
+        loadConfig: () => { throw new Error('PC'); },
+    };
+    const h = harness('aref_hud', { signals, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 }, settings: {} });
+    await h.ready();
+    await h.shot('MAIN', 'main.png');
+}
+
 (async () => {
     const only = process.argv[2];
-    const all = { carcare: carCare, drivelog: driveLog, faultwatch: faultWatch, carlyrics: carLyrics, explorer, misfire, carwatch: carWatch, eta, tires };
+    const all = { carcare: carCare, drivelog: driveLog, faultwatch: faultWatch, carlyrics: carLyrics, explorer, misfire, carwatch: carWatch, eta, tires, startclimate: startClimate, hud: hudApp };
     for (const k of Object.keys(all)) if (!only || only === k) await all[k]();
     Date.now = realNow;
     setTimeout(() => process.exit(0), 100);

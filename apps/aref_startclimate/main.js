@@ -129,37 +129,120 @@ mgu.run({
         }), 1000);
         ui.onClick('BTN_SAVE', guard('save', () => { apply('button'); }));
 
-        /* ---------- the screen ---------- */
-        const T = { font: 'bold', literal: true }, L = { font: 'label', literal: true };
+        /* ---------- the screen: a climate panel you set by touch (Apple's dark look, as ETA Bar's) ---------- */
+        const fs2 = require('fs'), pack = require('./kit/pack'), fonts = require('./kit/fonts'), FS = require('./kit/fullscreen');
+        const F = { bold: 'bold', med: 'label' };
+        try {
+            const dirs = [path.join(__dirname, 'fonts'), path.join(__dirname, 'data', 'fonts')];
+            const src = pack.open(dirs.find((d) => fs2.existsSync(d + '.pack') || fs2.existsSync(d)) || dirs[0]);
+            if (fonts.register('sc_bold', src.json('cl_bold.json'))) F.bold = 'sc_bold';
+            if (fonts.register('sc_med', src.json('cl_med.json'))) F.med = 'sc_med';
+        } catch (e) { log.warn('fonts: ' + e.message); }
+        FS.setup(ctx);
+        const C = { bg: '#000000', tile: '#1c1c1e', tile2: '#2c2c2e', line: '#3a3a3c', text: '#ffffff', dim: '#98989f', faint: '#636366',
+            heat: '#ff9f0a', heat2: '#ff453a', cool: '#64d2ff', blue: '#0a84ff', green: '#30d158' };
+        const B = (sz) => ({ font: F.bold, literal: true }), M = { font: F.med, literal: true };
+        const TEMPS = (() => { const o = []; for (let t = 62; t <= 84; t += 2) o.push(t); return o; })();
+        const setT = (d) => { const i = TEMPS.indexOf(tempF()); const n = TEMPS[Math.max(0, Math.min(TEMPS.length - 1, (i < 0 ? 5 : i) + d))]; settings.set('temp', String(n)); };
+        const cycle = (k, max) => settings.set(k, String((level(k) + 1) % (max + 1)));
+        const toggle = (k, def) => settings.set(k, !(settings.get(k) === undefined ? def : settings.get(k)));
+        let pressedAt = {};
+        const press = (k, fn) => () => { pressedAt[k] = Date.now(); fn(); };
+        const lit = (k) => Date.now() - (pressedAt[k] || 0) < 180;
+
+        // a seat: backrest, cushion, headrest; heat as three rising waves above it
+        function seat(cv, cx, cy, s, n, col) {
+            const body = n ? col : C.dim;
+            cv.quad([[cx - 18 * s, cy + 22 * s], [cx - 34 * s, cy - 40 * s], [cx - 18 * s, cy - 44 * s], [cx - 2 * s, cy + 18 * s]], body);
+            cv.roundRect(cx - 22 * s, cy + 14 * s, 54 * s, 16 * s, 7 * s, body);
+            cv.roundRect(cx - 42 * s, cy - 66 * s, 20 * s, 18 * s, 7 * s, body);
+            for (let w = 0; w < 3; w++) {
+                const x = cx + 6 * s + w * 16 * s, on = w < n, c = on ? col : C.line;
+                const pts = []; for (let q = 0; q <= 8; q++) pts.push([x + Math.sin(q / 8 * Math.PI * 2) * 4 * s, cy - 6 * s - q * 5 * s]);
+                cv.polyline(pts, 4 * s, c);
+            }
+        }
+        // a steering wheel: rim, three spokes, hub; heat waves over it when on
+        function wheel(cv, cx, cy, r, on) {
+            const c = on ? C.heat : C.dim;
+            cv.arc(cx, cy, r - 9, r, 0, 360, c);
+            cv.circle(cx, cy, r * 0.28, c);
+            cv.line(cx - r + 6, cy - 2, cx - r * 0.28, cy, 9, c); cv.line(cx + r - 6, cy - 2, cx + r * 0.28, cy, 9, c); cv.line(cx, cy + r * 0.28, cx, cy + r - 6, 9, c);
+            if (on) for (let w = -1; w <= 1; w++) {
+                const pts = []; for (let q = 0; q <= 8; q++) pts.push([cx + w * 18 + Math.sin(q / 8 * Math.PI * 2) * 3, cy - r - 8 - q * 3]);
+                cv.polyline(pts, 4, C.heat);
+            }
+        }
+        function chipSwitch(cv, x, y, on) {
+            cv.roundRect(x, y, 76, 44, 22, on ? C.green : C.tile2);
+            cv.circle(on ? x + 54 : x + 22, y + 22, 18, '#ffffff');
+        }
+        function tile(cv, key, x, y, w, h, run) {
+            cv.roundRect(x, y, w, h, 26, lit(key) ? C.tile2 : C.tile);
+            if (run) FS.button(cv, key, x, y, w, h, press(key, run), { r: 26, slop: 6 });
+        }
+
         ctx.loop('MAIN', 2, guard('main', async () => {
-            const cv = ctx.canvas(W, H);
-            cv.fillRect(0, 0, W, H, '#05070a');
-            cv.text('Remote start climate', 60, 80, 40, '#ffffff', T);
-            const tiles = [
-                ['Cabin', showT(tempF())],
-                ['Driver seat', level('seat_driver') ? 'Heat ' + level('seat_driver') : 'Off'],
-                ['Passenger seat', level('seat_passenger') ? 'Heat ' + level('seat_passenger') : 'Off'],
-                ['Steering wheel', level('wheel') ? 'On' : 'Off'],
-            ];
-            tiles.forEach((t, i) => {
-                const x = 60 + i * 370, y = 120;
-                cv.roundRect(x, y, 350, 150, 22, '#14181f');
-                cv.text(t[0], x + 26, y + 48, 24, '#98a2b3', L);
-                cv.text(t[1], x + 26, y + 112, 46, '#ffffff', T);
+            const cv = ctx.canvas(W, H), A = FS.area(cv);
+            cv.fillRect(0, 0, W, H + (cv.extra || 0), C.bg);
+            const x0 = A.x + 16, w0 = A.w - 32, y0 = A.y + 8;
+            // header: what it is, and whether the car has it
+            cv.text('Remote start', x0, y0 + 40, 36, C.text, B());
+            let status = 'Not saved yet', sc = C.dim;
+            if (!cm) { status = 'Waiting for the climate unit'; sc = C.faint; }
+            else if (last && last.ok === last.of) { status = 'Saved ' + new Date(last.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); sc = C.green; }
+            else if (last) { status = last.ok + ' of ' + last.of + ' taken by the car'; sc = C.heat; }
+            const sw = cv.textWidth(status, 24, M);
+            cv.circle(x0 + w0 - sw - 22, y0 + 32, 7, sc);
+            cv.text(status, x0 + w0, y0 + 40, 24, C.dim, Object.assign({ align: 'right' }, M));
+
+            // row 1: cabin temperature, both seats, the wheel
+            const ty = y0 + 70, th = 250, gap = 16, tw = Math.round((w0 - 3 * gap) * 0.4), sw2 = Math.round((w0 - 3 * gap - tw) / 3);
+            tile(cv, 'temp', x0, ty, tw, th, null);
+            cv.text('Cabin', x0 + 28, ty + 46, 24, C.dim, M);
+            const f = tempF(), frac = (f - 62) / 22, cx = x0 + tw / 2;
+            const shown = settings.get('units') === 'C' ? String(toC(f)) : String(f);
+            cv.text(shown + '°', cx, ty + 158, 104, C.text, Object.assign({ align: 'center' }, B()));
+            cv.rampRect(x0 + 70, ty + 196, tw - 140, 10, 5, [C.cool, '#ffffff', C.heat], 0, tw - 140);
+            cv.circle(x0 + 70 + (tw - 140) * frac, ty + 201, 12, '#ffffff');
+            [[-1, x0 + 22], [1, x0 + tw - 22 - 72]].forEach((d) => {
+                const k = d[0] < 0 ? 'minus' : 'plus', bx = d[1], by = ty + 80;
+                cv.circle(bx + 36, by + 36, 36, lit(k) ? C.line : C.tile2);
+                cv.line(bx + 22, by + 36, bx + 50, by + 36, 6, C.text);
+                if (d[0] > 0) cv.line(bx + 36, by + 22, bx + 36, by + 50, 6, C.text);
+                FS.button(cv, k, bx, by, 72, 72, press(k, () => setT(d[0])), { r: 36, slop: 10 });
             });
-            const now = val('cm.statusTemperature'), seat = val('cm.statusSeatClimateHeating'), wheel = val('cm.statusSteeringWheelHeating');
-            const lines = [
-                'Car now: ' + (now && typeof now.targetTemperature === 'number' ? now.targetTemperature + ' C set' : 'temperature unknown') +
-                    (seat ? ',  seat heat ' + seat.configuredIntensityLevel : '') + (wheel ? ',  wheel ' + (wheel.configuredIntensityLevel ? 'on' : 'off') : ''),
-                'Remote start climate: ' + (val('cm.parkingFunctionsRES') === true ? 'on' : val('cm.parkingFunctionsRES') === false ? 'off' : 'unknown'),
-                (settings.get('apply_on_park') !== false ? 'Put back every time you park.' : 'Saved only when you press Save.') +
-                    (last ? '  Last saved ' + new Date(last.at).toLocaleTimeString() + ': ' + last.ok + ' of ' + last.of + ' taken.' : ''),
-                cm ? (stopped() ? 'Stopped: Save works now.' : 'Driving: saves when you shift to P.') : 'Waiting for the climate unit.',
-            ];
-            lines.forEach((t, i) => cv.text(t, 60, 330 + i * 42, 26, i === 3 ? '#98a2b3' : '#e6e9ef', L));
+            [['seat_driver', 'Driver'], ['seat_passenger', 'Passenger']].forEach((sd, i) => {
+                const x = x0 + tw + gap + i * (sw2 + gap), n = level(sd[0]);
+                tile(cv, sd[0], x, ty, sw2, th, () => cycle(sd[0], 3));
+                cv.text(sd[1], x + 26, ty + 46, 24, C.dim, M);
+                seat(cv, x + sw2 / 2 - 6, ty + 152, 1.15, n, n >= 3 ? C.heat2 : C.heat);
+                cv.text(n ? 'Heat ' + n : 'Off', x + 26, ty + th - 26, 30, n ? C.text : C.dim, B());
+            });
+            const wx = x0 + tw + gap + 2 * (sw2 + gap), won = level('wheel') > 0;
+            tile(cv, 'wheel', wx, ty, sw2, th, () => cycle('wheel', 1));
+            cv.text('Steering wheel', wx + 26, ty + 46, 24, C.dim, M);
+            wheel(cv, wx + sw2 / 2, ty + 150, 42, won);
+            cv.text(won ? 'On' : 'Off', wx + 26, ty + th - 26, 30, won ? C.text : C.dim, B());
+
+            // row 2: when it applies, and save
+            const ry = ty + th + gap, rh = 96, bw = 300, hw = Math.round((w0 - bw - 2 * gap) / 2);
+            const res = settings.get('res') || 'on', ap = settings.get('apply_on_park') !== false;
+            tile(cv, 'res', x0, ry, hw, rh, () => settings.set('res', res === 'on' ? 'off' : 'on'));
+            cv.text('Climate on remote start', x0 + 26, ry + 44, 26, C.text, B());
+            cv.text(res === 'on' ? 'Runs when you start it from the app' : res === 'off' ? 'Remote start runs no climate' : 'Left as the car has it', x0 + 26, ry + 76, 20, C.dim, M);
+            chipSwitch(cv, x0 + hw - 100, ry + 26, res === 'on');
+            tile(cv, 'park', x0 + hw + gap, ry, hw, rh, () => toggle('apply_on_park', true));
+            cv.text('Put back when I park', x0 + hw + gap + 26, ry + 44, 26, C.text, B());
+            cv.text('A drive can change them; P sets them again', x0 + hw + gap + 26, ry + 76, 20, C.dim, M);
+            chipSwitch(cv, x0 + 2 * hw + gap - 100, ry + 26, ap);
+            const sx = x0 + w0 - bw, ok = cm && stopped() && !busy;
+            cv.roundRect(sx, ry, bw, rh, rh / 2, lit('save') ? '#409cff' : ok ? C.blue : C.tile2);
+            cv.text(busy ? 'Saving…' : 'Save now', sx + bw / 2, ry + 60, 30, ok || busy ? '#ffffff' : C.faint, Object.assign({ align: 'center' }, B()));
+            FS.button(cv, 'save', sx, ry, bw, rh, press('save', () => apply('button')), { r: rh / 2 });
             if (toast && Date.now() < toast.until) {
-                const c = toast.tone === 'ok' ? '#22c55e' : toast.tone === 'warn' ? '#f59e0b' : '#e6e9ef';
-                cv.text(toast.text, W - 60, 80, 28, c, Object.assign({ align: 'right' }, L));
+                const tc = toast.tone === 'ok' ? C.green : toast.tone === 'warn' ? C.heat : C.dim;
+                cv.text(toast.text, x0 + w0 / 2, ry + rh + 44, 24, tc, Object.assign({ align: 'center' }, M));
             }
             await ui.image('MAIN_GFX', cv);
         }));

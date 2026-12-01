@@ -1,7 +1,7 @@
 {
   "id": "aref_startclimate",
   "title": "Start Climate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "vendor": "aref",
   "loggingId": "OARC",
   "description": "Choose what remote start warms or cools: cabin temperature, how hot each front seat gets, and the steering wheel. They're saved as the car's own last-used climate settings, which a start brings back, and put back every time you park, so changing them on a drive doesn't spoil the next remote start. Only while parked.",
@@ -54,7 +54,9 @@
           "BTN_SETTINGS",
           "Settings"
         ]
-      ]
+      ],
+      "fullscreen": true,
+      "settingsTab": false
     }
   ],
   "settings": [

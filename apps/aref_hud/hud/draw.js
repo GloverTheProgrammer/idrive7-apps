@@ -16,6 +16,8 @@ const { Canvas, withAlpha } = require('./kit/canvas');
 const W = 470, H = 133;            // the part of the HUD clear of BMW's own content in every view (measured on a G20/G22)
 const C = { white: '#ffffff', dim: '#ffffffaa', track: '#ffffff40', green: '#22c55e', amber: '#f59e0b', red: '#ef4444' };
 const B = { font: 'bold' }, M = { font: 'label' };
+/** the app's own fonts (Inter) once registered */
+function setFonts(bold, med) { B.font = bold; M.font = med; }
 const lerp = (a, b, t) => a + (b - a) * t;
 const A = (c, a) => withAlpha(c, a * (c.length === 9 ? parseInt(c.slice(7), 16) / 255 : 1));
 const tone = (t) => (t === 'warn' ? C.amber : t === 'off' ? C.dim : C.green);
@@ -91,4 +93,4 @@ const warm = (o) => frame({ top: Object.assign({ kind: 'warm' }, o) });
 const ready = () => frame({ top: { kind: 'ready' } });
 const parked = (rows) => frame({ rows: rows });
 
-module.exports = { frame, warm, ready, parked, W, H };
+module.exports = { frame, warm, ready, parked, setFonts, W, H };

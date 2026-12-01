@@ -482,9 +482,17 @@ async function hudApp() {
     await h.shot('MAIN', 'main.png');
 }
 
+async function cabinLight() {
+    const h = harness('aref_ambient', { own: { scale: 1.165, ox: 70, oy: 36, extra: 53 }, settings: {} });
+    await h.ready();
+    await new Promise((r) => setTimeout(r, 300));
+    await h.shot('MAIN', 'colour.png');
+    for (const [i, n] of [[1, 'animations'], [2, 'modes'], [3, 'favourites']]) { h.ctx.tab(i); await new Promise((r) => setTimeout(r, 100)); await h.shot('MAIN', n + '.png'); }
+}
+
 (async () => {
     const only = process.argv[2];
-    const all = { carcare: carCare, drivelog: driveLog, faultwatch: faultWatch, carlyrics: carLyrics, explorer, misfire, carwatch: carWatch, eta, tires, startclimate: startClimate, hud: hudApp };
+    const all = { carcare: carCare, drivelog: driveLog, faultwatch: faultWatch, carlyrics: carLyrics, explorer, misfire, carwatch: carWatch, eta, tires, startclimate: startClimate, hud: hudApp, ambient: cabinLight };
     for (const k of Object.keys(all)) if (!only || only === k) await all[k]();
     Date.now = realNow;
     setTimeout(() => process.exit(0), 100);

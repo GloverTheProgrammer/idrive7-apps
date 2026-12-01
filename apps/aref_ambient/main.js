@@ -283,6 +283,14 @@ const textOn = (rgb) => (rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11 > 150 ? '#
 mgu.run({
     background,
     async start(ctx) {
+        // Apple's dark look with a blue highlight, as Aref's other apps (ETA Bar's CarPlay theme)
+        try {
+            const base = require('./kit/themes').theme('m_tricolour');
+            const CARPLAY = Object.assign({}, base, { name: 'CarPlay', bg: '#000000', panelTop: '#1c1c1e', panelBottom: '#1c1c1e', panelEdge: '#38383a',
+                track: '#2c2c2e', tick: '#636366', text: '#ffffff', dim: '#98989f', accent: '#0a84ff', accent2: '#64d2ff', ok: '#30d158', warn: '#ff9f0a',
+                crit: '#ff453a', sel: '#0a84ff', selText: '#ffffff', marker: '#0a84ff', glow: '#0a84ff40', stripes: ['#0a84ff'] });
+            if (ctx.setTheme) ctx.setTheme(() => CARPLAY);
+        } catch (e) { /* the kit's own theme */ }
         const { ui, settings, log } = ctx;
         const { ambient, lights, control, active, others, strobe, checks, lookAgain } = ctx.background || await background(ctx);
         // the Strobe tab only with its experimental setting on
@@ -356,32 +364,34 @@ mgu.run({
         // the car picture: the lights as the car shows them (the car's own colour: grey)
         const carNow = (l) => (lights.scene ? lights.at(l) : null);
 
+        // a row of choices as buttons (the picked one filled); each is a target, so the knob and touch both reach it
+        function segment(cv, t, x, y, w, h, items) {
+            const gap = 8, iw = (w - gap * (items.length - 1)) / items.length;
+            items.forEach((it, i) => G.button(cv, t, x + i * (iw + gap), y, iw, h, it.label, it.run, { primary: it.on, key: it.key }));
+        }
+        // the colours to pick from: swatches (Dec 1, Aref: the hue ring and the drag dial were hard to use, and the
+        // iDrive knob couldn't reach them); tap or knob-press one
+        const PALETTE = [['White', [255, 255, 255]], ['Warm white', [255, 176, 100]], ['Amber', [255, 150, 0]], ['Orange', [255, 80, 0]],
+            ['Red', [255, 0, 0]], ['Pink', [255, 30, 140]], ['Purple', [170, 0, 255]], ['Violet', [100, 50, 255]],
+            ['Blue', [0, 50, 255]], ['Ice blue', [110, 190, 255]], ['Cyan', [0, 220, 255]], ['Green', [0, 255, 60]]];
+        const same = (a, b) => a && b && a.every((v, i) => Math.abs(v - b[i]) <= 6);
         function drawColour(cv, t) {
-            const l = look(), c = partColour(l), sel = nearest(c.rgb);
+            const l = look(), c = partColour(l);
             G.panel(cv, t, 24, 44, 736, 468, editing ? 'Colour for ' + MODE_NAMES[editing] : 'Colour');
-            cv.arc(RING.cx, RING.cy, RING.r, RING.R, 0, 360, '#ff0000', { ramp: ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff0000'], rampFrom: 0, rampTo: 360 });
-            const h = S.hueOf(c.rgb), a = (90 - h) * Math.PI / 180, rm = (RING.R + RING.r) / 2;
-            const kx = RING.cx + Math.cos(a) * rm, ky = RING.cy - Math.sin(a) * rm;
-            cv.arc(kx, ky, 0, 22, 0, 360, '#ffffff'); cv.arc(kx, ky, 0, 16, 0, 360, S.hsv(h, 1, 1));
-            const shownRgb = c.rgb.map((x) => Math.round(x * (0.35 + 0.65 * c.bright / 100)));
-            cv.arc(RING.cx, RING.cy, 0, RING.r - 18, 0, 360, shownRgb);
-            cv.text(nearest(c.rgb), RING.cx, RING.cy + 4, 38, textOn(shownRgb), { align: 'center', font: 'bold' });
-            cv.text(part === 'all' ? 'Whole car' : part === 'upper' ? 'Upper lights' : 'Lower lights', RING.cx, RING.cy + 40, 20, textOn(shownRgb), { align: 'center' });
-            G.button(cv, t, 44, 446, 56, 48, '<', () => stepHue(-15), { key: 'h-' });
-            G.button(cv, t, 480, 446, 56, 48, '>', () => stepHue(15), { key: 'h+' });
-
-            cv.text('Colouring', 566, 92, 20, t.dim);
-            [['all', 'Whole car'], ['upper', 'Upper lights'], ['lower', 'Lower lights']].forEach(([k, n], i) => {
-                G.button(cv, t, 566, 104 + i * 56, 176, 46, n, () => { part = k; return redraw(); }, { primary: part === k, key: 'part-' + k });
+            segment(cv, t, 44, 92, 696, 46, [['all', 'Whole car'], ['upper', 'Upper'], ['lower', 'Lower']]
+                .map(([k, n]) => ({ label: n, on: part === k, key: 'part-' + k, run: () => { part = k; return redraw(); } })));
+            const sw = 162, shh = 72, gx = 44, gy = 154, gap = 16;
+            PALETTE.forEach(([name, rgb], i) => {
+                const x = gx + (i % 4) * (sw + gap), y = gy + Math.floor(i / 4) * (shh + gap), on = isOn() && same(c.rgb, rgb);
+                if (on) cv.roundRect(x - 5, y - 5, sw + 10, shh + 10, 20, '#ffffff');
+                cv.roundRect(x, y, sw, shh, 16, rgb);
+                cv.text(name, x + sw / 2, y + shh / 2 + 8, 20, textOn(rgb), { align: 'center', font: 'bold' });
+                if (cv.target) cv.target(x, y, sw, shh, () => setRgb(rgb), 'sw-' + i, 16);
             });
-            // the ring has every colour at its fullest: white is its own button
-            G.button(cv, t, 566, 272, 176, 46, 'White', () => setRgb([255, 255, 255]), { primary: isOn() && sel === 'White', key: 'white' });
-            cv.arc(DIAL.cx, DIAL.cy, DIAL.r, DIAL.R, -135, 135, withAlpha('#ffffff', 0.12), { round: true });
-            cv.arc(DIAL.cx, DIAL.cy, DIAL.r, DIAL.R, -135, -135 + 270 * c.bright / 100, S.hsv(h, 1, 1), { round: true });
-            cv.text(c.bright + '%', DIAL.cx, DIAL.cy + 6, 28, t.text, { align: 'center', font: 'bold' });
-            cv.text('Brightness', DIAL.cx, DIAL.cy + 32, 15, t.dim, { align: 'center' });
-            G.button(cv, t, 580, 464, 64, 44, '-', () => setBright(c.bright - 10), { key: 'b-' });
-            G.button(cv, t, 666, 464, 64, 44, '+', () => setBright(c.bright + 10), { key: 'b+' });
+            const by = gy + 3 * (shh + gap) + 6;
+            cv.text('Brightness', 44, by + 30, 20, t.dim);
+            cv.text(c.bright + '%', 740, by + 30, 22, t.text, { align: 'right', font: 'bold' });
+            segment(cv, t, 160, by, 480, 46, [20, 40, 60, 80, 100].map((v) => ({ label: v + '%', on: Math.abs(c.bright - v) < 10, key: 'br-' + v, run: () => setBright(v) })));
 
             G.panel(cv, t, 776, 44, 800, 468, editing ? MODE_NAMES[editing] + ' will look' : 'In the car');
             if (lights.state === 'none' && !editing) return drawBmwColours(cv, t);
@@ -435,7 +445,7 @@ mgu.run({
                 cv.text(d, 284, y + 32, 20, on ? t.text : t.dim);
             });
             cv.text('Speed', 44, 470, 20, t.dim);
-            G.segment(cv, t, 120, 440, 436, 48, [[1, 'Slow'], [2, 'Normal'], [3, 'Fast']]
+            segment(cv, t, 120, 440, 436, 48, [[1, 'Slow'], [2, 'Normal'], [3, 'Fast']]
                 .map(([v, n]) => ({ label: n, run: () => { setLook({ speed: v }); return redraw(); }, on: (l.speed || 2) === v, key: 'sp-' + v })));
 
             G.panel(cv, t, 678, 44, 898, 468, editing ? MODE_NAMES[editing] + ' will look' : 'In the car');
@@ -703,11 +713,8 @@ mgu.run({
         };
 
         // the colour ring and the brightness dial under a finger (Colour tab): 'ring' or 'dial', else null
-        const ringAt = (x, y) => { const dx = x - RING.cx, dy = y - RING.cy, d = Math.sqrt(dx * dx + dy * dy); return d >= RING.r - 12 && d <= RING.R + 12; };
-        const dialAt = (x, y) => {
-            const ex = x - DIAL.cx, ey = y - DIAL.cy, e = Math.sqrt(ex * ex + ey * ey), a = Math.atan2(ex, -ey) * 180 / Math.PI;
-            return e >= DIAL.r - 14 && e <= DIAL.R + 14 && a >= -140 && a <= 140;
-        };
+        const ringAt = () => false;      // (the hue ring and the brightness dial gave way to swatches and steps, Dec 1)
+        const dialAt = () => false;
         const hueAt = (x, y) => S.snapHue((Math.atan2(x - RING.cx, -(y - RING.cy)) * 180 / Math.PI + 360) % 360);
         const brightAt = (x, y) => (Math.max(-135, Math.min(135, Math.atan2(x - DIAL.cx, -(y - DIAL.cy)) * 180 / Math.PI)) + 135) / 270 * 100;
         // a finger on the ring or the dial: the colour or the brightness follows it while it moves, sent to the lights at

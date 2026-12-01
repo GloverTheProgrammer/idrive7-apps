@@ -2,18 +2,9 @@
   "id": "aref_ambient",
   "title": "Cabin Light",
   "description": "Aref's ambient lighting: any colour, animations, a look for each driving mode, door and turn-signal lights, and Music: the lights move with the song's beat (beat maps from the owner's homelab).",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "vendor": "aref",
-  "loggingId": "OAR9",
-  "iconGlyph": "ambient",
-  "mguHmi": [
-    "ID7",
-    "ID8"
-  ],
-  "requires": {
-    "idrive7-renderd": "2.1.18",
-    "mgu-inputgate": "1.1.0"
-  },
+  "loggingId": "OARB",
   "signals": {
     "de.bmw.infotainment.misc.ComfortFunctionIuK": {
       "ambientLightInteriorColour": "w",
@@ -69,7 +60,8 @@
           "BTN_SETTINGS",
           "Settings"
         ]
-      ]
+      ],
+      "fullscreen": true
     }
   ],
   "settings": [
@@ -453,6 +445,6 @@
       ]
     }
   ],
-  "kit": "kit-cmg",
-  "autostart": true
+  "autostart": true,
+  "mguAppStartType": "autostart"
 }

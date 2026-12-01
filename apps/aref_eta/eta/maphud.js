@@ -14,6 +14,8 @@ const net = require('net');
 
 const SOCK = '/dev/shm/waze-on-cluster/ctl.sock';
 const ON_MS = 1200, OFF_MS = 2500, RETRY_MS = 5000;
+// a drive mode where the theme is known to show (or not): switch at once, no waiting for the renderer's status
+const SIZES = { normal: 0, bigger: 70, big: 78, biggest: 85 };
 
 class MapHud {
     constructor(ctx, cfg, save, note) {
@@ -52,23 +54,36 @@ class MapHud {
         return { cluster: said(st.cluster) ? Number(st.cluster) : 1, hud: said(st.hud) ? Number(st.hud) : 0 };
     }
 
-    tick(themeOn) {
+    /**
+     * themeOn: another app's layers on the panel (the renderer's status, ~1.5 s late). mode / modes: the drive mode now
+     * and what ETA Bar learned about it (strip.json themeModes): a mode known to have the theme, or known not to, decides
+     * at once (Aref, Dec 1: back to the cluster took too long after Comfort).
+     */
+    tick(themeOn, mode, modes) {
         const now = Date.now(), prev = this.cfg.mapHudPrev;
-        const want = this.enabled() && themeOn;
-        if (want !== this.was) { this.was = want; this.since = now; }
+        const known = mode && modes && typeof modes[mode] === 'boolean' ? modes[mode] : null;
+        const want = this.enabled() && (known !== null ? known : themeOn);
+        if (want !== this.was) { this.was = want; this.since = known !== null ? now - Math.max(ON_MS, OFF_MS) : now; }
         if (this.enabled() || prev) this._connect();
         // the theme up long enough: the map goes to the HUD (once; what it was is kept)
         if (want && !prev && now - this.since >= ON_MS) {
             const w = this._where();
             if (w.hud === 1 && w.cluster === 0) return;            // already only on the HUD: nothing to do or undo
+            // Settings > HUD map size while the theme is up: the map bigger on the HUD (the tool can't crop, so bigger
+            // is the zoom); its own size is kept and put back after
+            const pct = SIZES[this.ctx.settings.get('map_hud_size') || 'big'];
+            const st = this.st || {}, was = st.hud_width_pct !== undefined ? Number(st.hud_width_pct) || 0 : 0;
             if (this._send({ cmd: 'hud', on: '1' }) && this._send({ cmd: 'cluster', on: '0' })) {
+                if (pct && pct !== was) this._send({ cmd: 'hud', hud_width_pct: String(pct) });
+                w.pct = was;
                 this.cfg.mapHudPrev = w; this.save();
-                this.note('map to HUD: another app\'s cluster is up (map was cluster ' + w.cluster + ', HUD ' + w.hud + ')');
+                this.note('map to HUD: another app\'s cluster is up (map was cluster ' + w.cluster + ', HUD ' + w.hud + ', size ' + was + ' %; now ' + (pct || was) + ' %)');
             }
         }
         // the theme gone (or the setting turned off): the map back to where it was
         if (prev && !want && now - this.since >= OFF_MS) {
             if (this._send({ cmd: 'cluster', on: String(prev.cluster) }) && this._send({ cmd: 'hud', on: String(prev.hud) })) {
+                if (prev.pct !== undefined) this._send({ cmd: 'hud', hud_width_pct: String(prev.pct) });
                 delete this.cfg.mapHudPrev; this.save();
                 this.note('map back: cluster ' + prev.cluster + ', HUD ' + prev.hud);
             }

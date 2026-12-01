@@ -786,17 +786,17 @@ mgu.run({
             }, { fps: 1 });
 
             /* ---------- the line being sung on the head-up display (Settings > Lyrics > On the HUD) ---------- */
+            const HUD_SIZE = { small: 26, medium: 32, large: 40, xl: 48 }, HUD_W = { narrow: 420, medium: 520, wide: 640 }, HUD_LIFT = { higher: -50, normal: 0, lower: 50 };
             const hudLyr = new HudLyrics(log, () => {
-                if (settings.get('hud_lyrics') !== true || !cur || !clk || !clk.playing) return null;
+                if (settings.get('hud_lyrics') !== true || !cur || !clk) return null;
                 const lyr = lyricsNow();
                 if (lyr.state !== 'synced') return null;
-                const i = LyricsLib.lineAt(lyr.lines, position() + LEAD_MS), l = lyr.lines[i];
-                const tr = settings.get('translation');
-                const sub = l && l.tr && (tr === 'en' || tr === 'both') ? l.tr
-                    : (lyr.lines[i + 1] && String(lyr.lines[i + 1].text || '').trim()) || '';
-                return { lines: lyr.lines, i: i, sub: sub };
+                const p = position() + LEAD_MS;
+                return { lines: lyr.lines, i: LyricsLib.lineAt(lyr.lines, p), p: p, playing: !!clk.playing, mode: settings.get('translation') || 'en',
+                    trv: translator.ver, size: HUD_SIZE[settings.get('hud_size')] || 32, width: HUD_W[settings.get('hud_width')] || 520,
+                    rows: Number(settings.get('hud_rows')) || 3, lift: HUD_LIFT[settings.get('hud_place')] || 0 };
             }, () => ({ bold: F_BOLD, med: F_MED }));
-            setInterval(guard('hud lyrics', () => hudLyr.tick()), 250);
+            setInterval(guard('hud lyrics', () => hudLyr.tick()), 150);
 
             /*
              * PROBE: everything the car reports (the Probe tab; the Probe bar button where the kit can't run the

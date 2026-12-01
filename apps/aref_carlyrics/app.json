@@ -2,7 +2,7 @@
   "id": "aref_carlyrics",
   "title": "Car Lyrics",
   "description": "Synced lyrics for whatever the car plays: Apple Music over CarPlay, Bluetooth or USB, no Spotify needed. A full-screen page drawn like Apple Music's: the album art blurred behind, the cover and a progress line on the left, and the lyrics gliding line by line on the right, timed to the song from the car's own clock. Lyrics from LRCLIB, artwork from Apple's iTunes search. A Probe tab shows what the car reports. Read-only toward the car. Needs internet through the Store's uplink.",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "vendor": "aref",
   "loggingId": "OAR1",
   "internet": true,
@@ -235,6 +235,94 @@
       "short": "On the HUD"
     },
     {
+      "key": "hud_size",
+      "label": "HUD: text size",
+      "type": "choice",
+      "default": "medium",
+      "options": [
+        [
+          "small",
+          "Small"
+        ],
+        [
+          "medium",
+          "Medium"
+        ],
+        [
+          "large",
+          "Large"
+        ],
+        [
+          "xl",
+          "Extra large"
+        ]
+      ],
+      "short": "Size"
+    },
+    {
+      "key": "hud_width",
+      "label": "HUD: width",
+      "type": "choice",
+      "default": "medium",
+      "options": [
+        [
+          "narrow",
+          "Narrow"
+        ],
+        [
+          "medium",
+          "Medium"
+        ],
+        [
+          "wide",
+          "Wide"
+        ]
+      ],
+      "short": "Width"
+    },
+    {
+      "key": "hud_rows",
+      "label": "HUD: lines shown",
+      "type": "choice",
+      "default": "3",
+      "options": [
+        [
+          "2",
+          "2"
+        ],
+        [
+          "3",
+          "3"
+        ],
+        [
+          "4",
+          "4"
+        ]
+      ],
+      "short": "Lines"
+    },
+    {
+      "key": "hud_place",
+      "label": "HUD: position",
+      "type": "choice",
+      "default": "normal",
+      "options": [
+        [
+          "higher",
+          "Higher"
+        ],
+        [
+          "normal",
+          "Middle"
+        ],
+        [
+          "lower",
+          "Lower"
+        ]
+      ],
+      "short": "Position"
+    },
+    {
       "key": "word_highlight",
       "label": "Light up the words as they're sung",
       "type": "bool",
@@ -354,9 +442,19 @@
       [
         "lyrics_size",
         "word_highlight",
-        "hud_lyrics",
         "translation",
         "offset"
+      ]
+    ],
+    [
+      "HUD",
+      "On the HUD",
+      [
+        "hud_lyrics",
+        "hud_size",
+        "hud_width",
+        "hud_rows",
+        "hud_place"
       ]
     ],
     [

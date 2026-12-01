@@ -191,12 +191,13 @@ mgu.run({
             ui.onClick('BTN_SYNC', guard('sync', sync));
 
             /* ---------- artwork: uploaded to the renderer once per song ---------- */
-            let lastArt = null;
+            let lastArt = null, artState = null;
             const slotVer = [null, null];         // the artwork version in each picture set
             const artFor = () => {
                 if (!cur) return null;
                 const a = artwork.get({ title: cur.title, artist: cur.artist, album: cur.album, cover: cur.cover });   // cover: the car's own file
                 // not ready yet: the song's own colours (cover placeholder and background), never the last song's art
+                artState = a.state;
                 if (a.state !== 'ready') return (lastArt = null);
                 lastArt = a;
                 let k = slotVer.indexOf(a.ver);
@@ -235,12 +236,11 @@ mgu.run({
                 cv.fade(base);
             }
             /**
-             * While the cover loads: a calm tile in the song's own colours, darkened, with a soft light sweeping across it
-             * (no initials: they read as a glitch between songs); the cover fades in over it when it's ready.
+             * While the cover loads: a plain glass tile (no colour of its own: the song's colours read as a random green or
+             * pink screen), a soft light sweeping across it; the cover fades in over it when it's ready.
              */
             function loadingArt(cv, x, y, s, r, P, now) {
-                cv.card(x, y, s, s, r, [[0, G.withAlpha(P.art1, 0.55)], [1, G.withAlpha(P.art2, 0.55)]]);
-                cv.roundRect(x, y, s, s, r, G.withAlpha('#000000', 0.25));
+                cv.roundRect(x, y, s, s, r, G.withAlpha(WHITE, 0.08));
                 const ph = ((now % 1800) / 1800) * 1.6 - 0.3, bx = x + ph * s, bw = s * 0.45;
                 cv.clip(x, y, s, s);
                 cv.gradientRect(bx - bw / 2, y, bw, s, [[0, G.withAlpha(WHITE, 0)], [0.5, G.withAlpha(WHITE, 0.10)], [1, G.withAlpha(WHITE, 0)]]);
@@ -725,7 +725,8 @@ mgu.run({
                     const P = nameColours(cur.title + cur.artist), a = artFor(), Q = sideOn() ? geo(A) : geoGlass(A);
                     // a new song's cover still loading: the last blurred background stays (up to 4 s) and crossfades straight to the
                     // new one, instead of a flash of the song's own colours in between
-                    if (a || !back.a || now - (cur.since || 0) > 4000) setBack(a, P, now);
+                    // (0.16.x let go after 4 s and showed the song's own colours: with slow covers that was the "green screen")
+                    if (a || !back.a || artState !== 'loading') setBack(a, P, now);
                     backdropX(cv, now, fullH); if (cv.bgEdge) cv.bgEdge(() => backdropX(cv, now, fullH, -300)); sideBand(a, P); hmiBg(a, P);
                     if (Q.glass) glassChrome(cv, Q, a, P, now); else { coverColumn(cv, Q, a, P, now); moreButton(cv, A); }
                     const lyr = lyricsNow();
@@ -765,7 +766,7 @@ mgu.run({
                 glassRect(cv, x, y, w, h, h / 2);
                 // the speaker: a small box and its cone
                 cv.roundRect(x + 26, y + 23, 8, 12, 2, WHITE);
-                cv.convex([[x + 32, y + 23], [x + 42, y + 15], [x + 42, y + 43], [x + 32, y + 35]], WHITE);
+                cv.quad([[x + 32, y + 23], [x + 42, y + 15], [x + 42, y + 43], [x + 32, y + 35]], WHITE);
                 const bx = x + 60, bw = w - 60 - 66, by = y + h / 2 - 4, f = Math.max(0, Math.min(1, v.n / VOL_MAX));
                 cv.roundRect(bx, by, bw, 8, 4, G.withAlpha(WHITE, 0.25));
                 if (f > 0) cv.roundRect(bx, by, Math.max(8, bw * f), 8, 4, WHITE);

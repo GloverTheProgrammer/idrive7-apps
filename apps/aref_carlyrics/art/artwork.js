@@ -35,8 +35,12 @@ const SETTLE_MS = 300;        // skipping fast: a song is looked up once it has 
 const SKIP_MS = 4000;
 const CAR_WAIT_MS = 1200;      // a new song: give the car this long to name its own cover before asking iTunes         // ... unless the song before it played this long (not skipping): then at once
 const MISSING_MS = 600000;    // no match found: asked again after 10 min (a skip can send a half-changed title)
-const DISK_MAX = 300;         // covers kept on disk (opts.dir): a song played again shows at once, even offline
-const RAW_MAX_BYTES = 25e6;   // decoded covers kept too (.rgba next to the .jpg): a replay needs no JPEG decode (1-6 s on a busy head unit)
+// The head unit gives each app a small disk quota for files it writes itself (Car Lyrics: 14.6 MB, all of it used by
+// 0.16.x's 25 MB of decoded covers; then every write failed: covers, lyrics, settings, the screen's own pictures).
+// Files the homelab copies in belong to another user and don't count. Our own covers (iTunes, the car's, decoded
+// pixels) stay under OWN_MAX together, the oldest let go first.
+const OWN_MAX = 5e6;
+// decoded covers: <hash>.<px>.rgba.z (zlib of the opts.px square RGBA), ours or the homelab's (made from its pack)
 
 /** Lower-case words only, for comparing names ("Lil' Uzi Vert" ~ "lil uzi vert"). */
 function norm(s) { return LyricsLib.fold(String(s || '')).toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
@@ -199,7 +203,8 @@ function blobs(px, n) {
 class Artwork {
     /**
      * opts: { px: the cover's side (default ART_PX), blur: false to skip the page backdrops (ETA Bar draws its own),
-     * dir: a folder for a disk cache of the downloaded JPEGs }.
+     * dir: a folder for a disk cache of the downloaded JPEGs, ownMax: bytes our own files there may use (default
+     * OWN_MAX; Infinity on the homelab), keepRaw: false to skip the decoded copies }.
      */
     constructor(request, log, decode, opts) {
         this.request = request;
@@ -208,6 +213,7 @@ class Artwork {
         this.opts = Object.assign({ px: ART_PX, blur: true, dir: null, cache: CACHE }, opts);
         this.cache = new Map();      // key -> entry
         this.busy = new Set();
+        this._trim();                // frees the quota an older version filled
         this.want = { k: null, since: 0 };
         this.ver = 0;                // bumped whenever a cover becomes ready (the screen uploads it once)
         if (this.opts.dir) { try { require('fs').mkdirSync(this.opts.dir); } catch (e) { /* there */ } }
@@ -266,21 +272,15 @@ class Artwork {
     async _load(track) {
         const fs = require('fs'), f = this._file(Artwork.key(track)), t0 = Date.now();
         // decoded before: its pixels, no decode
-        if (f) {
-            try {
-                const px = fs.readFileSync(f.replace(/\.jpg$/, '.' + this.opts.px + '.rgba'));
-                if (px.length === this.opts.px * this.opts.px * 4) {
-                    const v = this.fromPixels(new Uint8Array(px.buffer, px.byteOffset, px.length));
-                    v.src = 'disk'; this.log.info('artwork: decoded cover from disk in ' + (Date.now() - t0) + ' ms');
-                    return v;
-                }
-            } catch (e) { /* not kept */ }
+        const fAlt = this._file(norm(track.title) + '|' + norm(track.artist) + '|');
+        for (const g of [f, fAlt]) {
+            const v = g && this._raw(g);
+            if (v) { v.src = 'disk'; this.log.info('artwork: decoded cover' + (g === f ? '' : ' from the pack') + ' in ' + (Date.now() - t0) + ' ms'); return v; }
         }
         // the car's own copy of the phone's artwork (offline; the file can come a moment after the metadata)
         const car = await this._fromCar(track, f);
         if (car) return car;
         // the homelab's pack keeps covers by title and artist only (no album): that file too
-        const fAlt = this._file(norm(track.title) + '|' + norm(track.artist) + '|');
         if (f && !fs.existsSync(f) && fAlt && fs.existsSync(fAlt)) { try { const v = this.fromJpeg(fs.readFileSync(fAlt), f); v.src = 'disk'; this.log.info('artwork: from the pack in ' + (Date.now() - t0) + ' ms'); return v; } catch (e) { /* unreadable */ } }
         if (f) { try { const buf = fs.readFileSync(f); const v = this.fromJpeg(buf, f); v.src = 'disk'; this.log.info('artwork: from disk in ' + (Date.now() - t0) + ' ms'); return v; } catch (e) { /* not cached */ } }
         const term = [LyricsLib.baseTitle(track.title), String(track.artist || '').split(/,|&/)[0]].join(' ');
@@ -346,36 +346,63 @@ class Artwork {
     }
 
     _save(f, buf) {
-        const fs = require('fs'), path = require('path');
+        try { require('fs').writeFileSync(f, buf); } catch (e) { /* quota or full disk: no cache */ }
+        this._trim();
+    }
+
+    /** Decoded pixels kept for cover file f (.rgba.z, ours or the homelab's), as an entry, or null. */
+    _raw(f) {
+        const fs = require('fs'), n = this.opts.px;
         try {
-            fs.writeFileSync(f, buf);
-            const all = fs.readdirSync(this.opts.dir).filter((n) => /\.jpg$/.test(n));
-            if (all.length > DISK_MAX) {
-                all.map((n) => ({ n: n, t: fs.statSync(path.join(this.opts.dir, n)).mtimeMs })).sort((a, b) => a.t - b.t)
-                    .slice(0, all.length - DISK_MAX).forEach((x) => fs.unlinkSync(path.join(this.opts.dir, x.n)));
-            }
-        } catch (e) { /* full disk: no cache */ }
+            const px = require('zlib').inflateSync(fs.readFileSync(f.replace(/\.jpg$/, '.' + n + '.rgba.z')));
+            if (px.length === n * n * 4) return this.fromPixels(new Uint8Array(px.buffer, px.byteOffset, px.length));
+        } catch (e) { /* not kept */ }
+        return null;
+    }
+
+    /**
+     * Our own files in the covers folder kept under OWN_MAX (the app's disk quota; see OWN_MAX), newest kept; the
+     * homelab's files (another owner) are never touched. Old uncompressed .rgba files (0.16.x) always go.
+     */
+    _trim() {
+        if (!this.opts.dir || this._trimming) return;
+        this._trimming = true;
+        const fs = require('fs'), path = require('path'), me = process.getuid ? process.getuid() : -1, max = this.opts.ownMax || OWN_MAX;
+        setImmediate(() => {
+            try {
+                const own = [];
+                fs.readdirSync(this.opts.dir).forEach((n) => {
+                    const p = path.join(this.opts.dir, n);
+                    try {
+                        const st = fs.statSync(p);
+                        if (st.uid !== me) return;
+                        if (/\.rgba$/.test(n)) { fs.unlinkSync(p); return; }
+                        own.push({ p: p, t: st.mtimeMs, b: st.size });
+                    } catch (e) { /* gone */ }
+                });
+                own.sort((a, b) => b.t - a.t);
+                let sum = 0, freed = 0;
+                own.forEach((x) => { sum += x.b; if (sum > max) { try { fs.unlinkSync(x.p); freed += x.b; } catch (e) { /* next time */ } } });
+                if (freed) this.log.info('artwork: let go of ' + Math.round(freed / 1024) + ' KB of old covers (own files kept under ' + Math.round(max / 1e6) + ' MB)');
+            } catch (e) { /* next time */ }
+            this._trimming = false;
+        });
     }
 
     /** The entry made from JPEG bytes (also for tests); f: the song's cover file, to keep the decoded pixels beside. */
     fromJpeg(buf, f) {
         const im = this.decode(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 4, maxMemoryUsageInMB: 48 });
         const n = this.opts.px, sq = squareResample(im.data, im.width, im.height, n, Math.round(n * ART_R));
-        if (f) this._saveRaw(f, sq.px);
+        if (f && this.opts.keepRaw !== false) this._saveRaw(f, sq.px);
         return this.fromPixels(sq.px, sq.avg);
     }
 
-    /** The decoded pixels kept beside the song's .jpg (written in the background), the oldest let go past RAW_MAX_BYTES. */
+    /** The decoded pixels kept beside the song's .jpg (compressed in the background), within the own-files budget. */
     _saveRaw(f, px) {
-        const fs = require('fs'), path = require('path'), out = f.replace(/\.jpg$/, '.' + this.opts.px + '.rgba');
-        fs.writeFile(out, Buffer.from(px.buffer, px.byteOffset, px.length), (err) => {
-            if (err) return;
-            try {
-                const all = fs.readdirSync(this.opts.dir).filter((n) => /\.rgba$/.test(n)).map((n) => { const st = fs.statSync(path.join(this.opts.dir, n)); return { n: n, t: st.mtimeMs, b: st.size }; })
-                    .sort((a, b) => b.t - a.t);
-                let sum = 0;
-                all.forEach((x) => { sum += x.b; if (sum > RAW_MAX_BYTES) fs.unlinkSync(path.join(this.opts.dir, x.n)); });
-            } catch (e) { /* next time */ }
+        const fs = require('fs'), out = f.replace(/\.jpg$/, '.' + this.opts.px + '.rgba.z');
+        require('zlib').deflate(Buffer.from(px.buffer, px.byteOffset, px.length), { level: 1 }, (e, z) => {
+            if (e) return;
+            fs.writeFile(out, z, () => this._trim());
         });
     }
 

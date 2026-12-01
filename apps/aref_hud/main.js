@@ -17,6 +17,7 @@ const { Store } = require('./store');
 
 const SLOT = { x: 220, y: 185 };        // the HUD's clear part (800 x 480 target), as measured by woodr on this car
 const READY_MS = 4000, TICK_MS = 250, RPM_STEP = 250, STOP_MS = 1500;   // stopped this long: the info shows
+const SLIDE_MS = 450, FRAME_MS = 70;    // the warm-up and the info making room for each other
 
 mgu.run({
     async start(ctx) {
@@ -37,7 +38,7 @@ mgu.run({
             cr = new c.ClusterRender('aref_hud', c.sock);
             cr.on('ready', () => { log.info('hud: connected'); shownKey = null; });
             cr.on('refused', (op, r, why) => log.warn('hud: refused ' + op + ': ' + why));
-            ref = cr.image({ target: 'hud', klass: 'overlay', z: 3, x: SLOT.x, y: SLOT.y, w: D.W, h: D.H, iw: D.W, ih: D.H, sampling: 'bilinear', fps: 4, visible: false });
+            ref = cr.image({ target: 'hud', klass: 'overlay', z: 3, x: SLOT.x, y: SLOT.y, w: D.W, h: D.H, iw: D.W, ih: D.H, sampling: 'bilinear', fps: 15, visible: false });
             cr.connect();
         }
 
@@ -56,45 +57,60 @@ mgu.run({
                 else if (oil >= warmAt && phase === 'cold') { phase = 'ready'; readyAt = now; log.info('hud: warmed up (oil ' + Math.round(oil) + ' C)'); }
             }
             if (phase === 'ready' && now - readyAt > READY_MS) phase = 'done';
+            let top = null;
             if (phase === 'cold') {
                 const cold = num('cold_redline', 4500), red = num('redline', 7000);
                 const f = Math.max(0, Math.min(1, (oil - 40) / Math.max(1, warmAt - 40)));
                 const limit = Math.round((cold + (red - cold) * f) / 100) * 100;
                 const r = Math.round(rpm / RPM_STEP) * RPM_STEP;
-                return { key: 'w' + r + '|' + limit + '|' + Math.round(oil), draw: () => D.warm({ rpm: r, limit: limit, redline: red, oilText: 'Oil ' + temp(oil) }) };
-            }
-            if (phase === 'ready') return { key: 'ready', draw: () => D.ready() };
+                top = { kind: 'warm', rpm: r, limit: limit, redline: red, oilText: 'Oil ' + temp(oil), key: 'w' + r + '|' + limit + '|' + Math.round(oil) };
+            } else if (phase === 'ready') top = { kind: 'ready', key: 'ready' };
             // Settings > Show the Store, network and battery: when stopped (speed ~0 for STOP_MS: red lights too), only
-            // in Park, always, or never
+            // in Park, always, or never. It shows together with the warm-up: the two make room for each other.
             const when = settings.get('info_when') || 'stopped', still = (d.speed || 0) < 1.5;
             if (!still) stillSince = 0; else if (!stillSince) stillSince = now;
             const show = when === 'always' || (when === 'stopped' && still && now - stillSince > STOP_MS) || (when === 'park' && d.stage === 'P' && still);
+            let rows = null;
             if (show || now < previewUntil) {
-                const rows = [], job = store.job(), n = store.net();
+                rows = []; const job = store.job(), n = store.net();
                 if (job) rows.push({ label: 'Store', text: job.f !== null ? Math.round(job.f * 100) + '%' : job.phase, f: job.f, tone: 'ok' });
                 rows.push(n ? { label: n.kind === 'wifi' ? 'Wi-Fi' : 'Network', text: n.online ? (n.name || 'online') : 'offline', f: null, tone: n.online ? 'ok' : 'off' }
                     : { label: 'Network', text: 'unknown', f: null, tone: 'off' });
                 if (battery !== null) rows.push({ label: 'Battery', text: battery + '%', f: battery / 100, tone: battery < 30 ? 'warn' : 'ok' });
-                return { key: 'p' + JSON.stringify(rows), draw: () => D.parked(rows) };
             }
-            return null;
+            if (!top && !rows) return null;
+            return { top: top, rows: rows, key: (top ? top.key : '-') + '|' + (rows ? JSON.stringify(rows) : '-') };
+        }
+
+        // the two parts making room for each other: mix eases to 1 while both show, back to 0 when one goes (SLIDE_MS)
+        let mix = 0, mixAt = 0, lastTop = null, lastRows = null;
+        function step(now, v) {
+            const want = v.top && v.rows ? 1 : 0, dt = mixAt ? now - mixAt : 0;
+            mixAt = now;
+            if (mix !== want) mix = want > mix ? Math.min(want, mix + dt / SLIDE_MS) : Math.max(want, mix - dt / SLIDE_MS);
+            // the part leaving stays drawn while the other slides back to full size
+            if (v.top) lastTop = v.top; if (v.rows) lastRows = v.rows;
+            const top = v.top || (mix > 0 ? lastTop : null), rows = v.rows || (mix > 0 ? lastRows : null);
+            return { top: top, rows: rows, mix: mix, moving: mix !== want, key: v.key + '|' + mix.toFixed(2) };
         }
 
         setInterval(guard('hud', () => {
             if (!cr || !ref) return;
-            const now = Date.now(), v = view(now);
-            if (!v) { if (visible) { visible = false; cr.set(ref, { visible: false }); shownKey = null; } return; }
-            if (v.key !== shownKey && now - lastDraw >= TICK_MS) {
+            const now = Date.now(), v0 = view(now);
+            if (!v0) { if (visible) { visible = false; cr.set(ref, { visible: false }); shownKey = null; } mix = 0; mixAt = 0; return; }
+            const v = step(now, v0);
+            // while sliding: every tick (~14 fps); otherwise at most every TICK_MS
+            if (v.key !== shownKey && (v.moving || now - lastDraw >= TICK_MS)) {
                 lastDraw = now;
                 // the renderer takes a Buffer (0.1/0.2 passed the canvas' Uint8Array: "px.copy is not a function", and
                 // the layer then showed whatever its memory held: the glitches on Nov 30)
-                const d = v.draw().d;
+                const d = D.frame(v).d;
                 try { cr.pixels(ref, null, Buffer.from(d.buffer, d.byteOffset, d.length)); shownKey = v.key; }
                 catch (e) { log.warn('hud: picture not sent: ' + e.message); return; }
             }
             // shown only with a picture of what it should show sent: never an empty or stale layer
             if (!visible && shownKey === v.key) { visible = true; cr.set(ref, { visible: true }); }
-        }), TICK_MS);
+        }), FRAME_MS);
 
         ui.onClick('BTN_PREVIEW', guard('preview', () => { previewUntil = Date.now() + 10000; }));
 

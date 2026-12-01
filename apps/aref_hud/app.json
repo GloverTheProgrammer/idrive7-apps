@@ -2,7 +2,7 @@
   "id": "aref_hud",
   "title": "HUD",
   "description": "Aref's head-up display in one app: while the engine warms up a rev bar whose redline climbs with the oil temperature, then \"Warmed up\"; stopped (or always, or only in Park), the Store's installs, the network and the battery. Settings come back after a reinstall. Read-only.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "vendor": "aref",
   "loggingId": "OARA",
   "mguAppStartType": "autostart",

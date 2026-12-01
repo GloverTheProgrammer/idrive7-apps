@@ -98,6 +98,21 @@ class Settings {
         this.listeners = [];
         for (const s of this.schema) this.values[s.key] = s.default;
         try { Object.assign(this.values, JSON.parse(fs.readFileSync(this.file, 'utf8'))); } catch (e) {}
+        // the settings back after a reinstall: an install gets a new app folder with empty data (the Store's repair
+        // after a crash, an update: Aref's choices kept going back to the defaults). The owner's homelab keeps the
+        // last saved copy and puts it here as settings.restore.json; it's taken when this folder's own settings were
+        // never saved here (_dir: the app folder that saved them)
+        this.here = path.basename(path.dirname(DATA_DIR));
+        try {
+            const rf = path.join(DATA_DIR, 'settings.restore.json');
+            const back = JSON.parse(fs.readFileSync(rf, 'utf8'));
+            if (back && typeof back === 'object' && this.values._dir !== this.here && back._dir !== this.here) {
+                Object.assign(this.values, back);
+                this.values._dir = this.here;
+                fs.writeFileSync(this.file, JSON.stringify(this.values, null, 1));
+                log.info('settings: put back from the last saved copy (' + (back._dir || 'an earlier install') + ')');
+            }
+        } catch (e) { /* no copy */ }
         // one-time move of saved settings to the new default theme (M Tricolour); later choices are kept
         const th = this.item('theme');
         if (th && fs.existsSync(this.file) && this.values._themeV !== 2) {
@@ -122,6 +137,7 @@ class Settings {
     get(key) { return this.values[key]; }
     set(key, value) {
         this.values[key] = value;
+        this.values._dir = this.here;          // saved by this install (settings.restore.json isn't taken over it)
         try { fs.writeFileSync(this.file, JSON.stringify(this.values, null, 1)); } catch (e) { log.warn('settings save: ' + e); }
         this.listeners.forEach((fn) => { try { fn(key, value); } catch (e) { log.error(e); } });
     }
@@ -541,13 +557,24 @@ function wireSettings(ctx) {
     if (!schema.length || !schema.some((s) => ui.comp('SET_' + s.key.toUpperCase()))) return;
     // choice / number settings are drop-downs (kit/tools/build.py): their rows are the values in this order
     const values = (s) => (s.type === 'choice' ? (s.options || []).map((o) => o[0]) : s.type === 'number' ? s.steps || [] : null);
-    const refresh = () => Promise.all(schema.map((s) => {
+    // BMW-style pages (app.json "settingsPages"): Settings lists them, each row with its values underneath
+    const pages = (SPEC.settingsPages || []).filter((pg) => ui.comp('SETPAGE_' + String(pg[0]).toUpperCase()));
+    // plain ASCII: these rows are plain-text cells; text with other characters goes as a string id, which the HMI
+    // refuses for them (INVALID_MODELID), and the refused update then blocks every later one (Settings didn't open,
+    // BMW's bar came back: Car Lyrics 0.13.0, Nov 27, a '·' between the values)
+    const ascii = (x) => String(x).replace(/[\u00b7\u2022]/g, ',').replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[^\x20-\x7e]/g, '');
+    const summary = (keys) => ascii(keys.map((k) => { const s = schema.find((x) => x.key === k); if (!s) return null;
+        return s.type === 'bool' ? (settings.get(k) ? s.short || s.label.split(/[(:]/)[0].trim() : null) : settings.display(k); }).filter(Boolean).join(', '));
+    // (the page rows are fixed labels now: nothing is written to them; build.py)
+    const refreshPages = () => Promise.resolve();
+    pages.forEach((pg) => ui.onClick('SETPAGE_' + String(pg[0]).toUpperCase(), () => refresh().then(() => ui.open('SETTINGS_' + String(pg[0]).toUpperCase()))));
+    const refresh = () => Promise.all([refreshPages()].concat(schema.map((s) => {
         const comp = 'SET_' + s.key.toUpperCase();
         if (s.type === 'bool') return Promise.all([ui.text(comp, s.label), ui.checked(comp, !!settings.get(s.key))]);
         if (values(s)) return ui.selected(comp, Math.max(0, values(s).indexOf(settings.get(s.key))));
         // other types: two-row buttons in the wide settings state, label above, value below
-        return ui.cells(comp, 0, { Text1stRow: s.label, Text2ndRow: settings.display(s.key) });
-    }));
+        return ui.cells(comp, 0, { Text1stRow: ascii(s.label), Text2ndRow: ascii(settings.display(s.key)) });
+    })));
     schema.forEach((s) => {
         const comp = 'SET_' + s.key.toUpperCase();
         if (values(s)) {
@@ -565,6 +592,8 @@ function wireSettings(ctx) {
         ui.onClick('BTN_SETTINGS', () => {
             const d = ctx.display;
             if (d.sheet && d.sheet.settings) { d.closeSheet(); return null; }
+            // "settingsMenu": "hmi" in app.json: always BMW's own settings screens, never the drawn sheet
+            if (SPEC.settingsMenu === 'hmi') return refresh().then(() => ui.open('SETTINGS'));
             const sh = listSheet(settings, null, { version: SPEC.version });
             sh.settings = true;
             sh.onClose = () => refresh();
@@ -689,6 +718,9 @@ async function runInner(impl) {
             const tick = async () => {
                 timer = null;
                 if (!on || running) return;
+                // covered by an HMI pop-up (the reverse camera, a call): nothing is drawn. The GPU path is off then, so
+                // each frame was a software picture and a PNG for nobody, on a busy head unit (the stutter in reverse)
+                if (ui.hasFocus && !ui.hasFocus(stateName)) { timer = setTimeout(tick, 300); return; }
                 running = true;
                 const t0 = Date.now();
                 try { await fn(); } catch (e) { log.error('loop ' + stateName, e); }
@@ -762,7 +794,38 @@ async function runInner(impl) {
         if (ui.rhmi) return fn(ui.rhmi);
         const t = setInterval(() => { if (ui.rhmi) { clearInterval(t); log.info('HMI application arrived'); fn(ui.rhmi); } }, 500);
     };
-    whenRhmi((r) => { wireTracked(); if (r.on) r.on('applicationStackChanged', onStack); });
+    // The SDK sends screen updates in batches, and the HMI refuses a whole batch for one bad update (INVALID_MODELID):
+    // then everything in it was lost, e.g. the hiding of BMW's button bar at start (Car Lyrics' "bar of settings" coming
+    // back, Dec 1). A refused batch is sent again one update at a time: the good ones apply, the bad one is named in the log.
+    const guardUpdates = (r) => {
+        if (!r || r._kitGuard || typeof r.sendCachedUpdates !== 'function') return;
+        r._kitGuard = true;
+        const send = r.sendCachedUpdates.bind(r);
+        r.sendCachedUpdates = function () {
+            const pkg = (this.updatePackage || []).slice();
+            return send().catch(async (e) => {
+                if (pkg.length < 2 || !this.rhmiApplicationProxy || !/INVALID/.test(String(e && (e.message || e)))) throw e;
+                let bad = 0;
+                for (const u of pkg) {
+                    let res;
+                    try { res = await this.rhmiApplicationProxy.update({ updatePackage: [u] }); } catch (x) { res = { RemoteError: String(x && (x.message || x)) }; }
+                    if (!res || res.RemoteError !== 'STATUS_OK') {
+                        bad++;
+                        // (the updates hold Maps: name the kind and the component instead of printing it)
+                        const kind = Object.keys(u || {})[0] || '?', cid = u && u[kind] && u[kind].componentId;
+                        let name = '?'; try { const c = this.getById(cid); name = (c && c.uiDescription && c.uiDescription.name) || '?'; } catch (x) { /* unknown */ }
+                        let keys = ''; try { const m = u[kind].propertyMap; keys = m && m.keys ? ' props ' + Array.from(m.keys()).join(',') : ''; } catch (x) { /* none */ }
+                        log.warn('HMI refused an update: ' + kind + ' of component ' + cid + ' (' + name + ')' + keys + ': ' + (res && res.RemoteError));
+                    }
+                }
+                log.info('HMI updates sent again one by one: ' + (pkg.length - bad) + ' applied, ' + bad + ' refused');
+            });
+        };
+    };
+    // (installed as soon as the HMI application exists, before its first batch goes out: a quick look every 50 ms)
+    if (ui.rhmi) guardUpdates(ui.rhmi);
+    else { const g0 = Date.now(), g = setInterval(() => { if (ui.rhmi || Date.now() - g0 > 60000) { clearInterval(g); guardUpdates(ui.rhmi); } }, 50); }
+    whenRhmi((r) => { guardUpdates(r); wireTracked(); if (r.on) r.on('applicationStackChanged', onStack); });
 
     // entry points (tiles): map them to the main screen once, up front, like
     // BMW's own apps do; a tap then only opens the mapped state

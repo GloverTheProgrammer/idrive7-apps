@@ -106,7 +106,26 @@ function entryOf(rec) {
             const w = rec.wordTimes[String(l.t)];
             if (Array.isArray(w) && w.length === l.text.split(' ').filter(Boolean).length) l.w = w;
         });
-        if (lines.some((l) => l.text)) return showable({ lines }) ? { state: 'synced', lines } : { state: 'undrawable' };
+        // the homelab's translation (lyric_translate.py): English and the pronunciation in Latin letters, per line
+        const tr = rec.translation || {}, ro = rec.romanization || {};
+        lines.forEach((l) => {
+            const k = String(l.t);
+            if (typeof tr[k] === 'string' && tr[k].trim()) l.tr = clean(tr[k]);
+            if (typeof ro[k] === 'string' && ro[k].trim()) l.ro = clean(ro[k]);
+        });
+        // the homelab heard the song (lyric_align.py, the version that plays): every line moved by how late or early the
+        // lyrics' times are for this song (lineShift), the lines it heard well to where their singing starts
+        // (lineStarts). l.k keeps the lyrics' own time: translations and word times are found by it
+        const shift = typeof rec.lineShift === 'number' && Math.abs(rec.lineShift) < 3000 ? rec.lineShift : 0, st = rec.lineStarts || {};
+        let prev = -Infinity;
+        lines.forEach((l) => {
+            l.k = String(l.t);
+            const real = typeof st[l.k] === 'number' ? st[l.k] : l.t + shift;
+            l.t = Math.max(real, prev + 50);
+            prev = l.t;
+        });
+        const aligned = typeof rec.lineShift === 'number' || !!(rec.wordTimes && Object.keys(rec.wordTimes).length);   // (words.js asks otherwise)
+        if (lines.some((l) => l.text)) return showable({ lines }) ? { state: 'synced', lines, aligned } : { state: 'undrawable' };
     }
     if (rec.plainLyrics) {
         const text = String(rec.plainLyrics).split(/\r?\n/).map(clean);
@@ -175,14 +194,57 @@ class Lyrics {
     async _lookup(track) {
         const fs = require('fs'), path = require('path');
         const f = this.dir ? path.join(this.dir, Lyrics.diskKey(track) + '.json') : null;
+        // the kept file, if it's this version of the song: a single, a radio edit or a video's version has the same
+        // name and other timings (Nov 27: 26 of 43 songs had another version's lyrics, 0.2 to 13 s off)
+        let disk = null, rec = null;
         if (f) {
-            try {
-                const v = entryOf(JSON.parse(fs.readFileSync(f, 'utf8')));
-                if (v.state !== 'none') { this.log.info('lyrics: ' + v.state + ' from disk'); return v; }
-            } catch (e) { /* not kept */ }
+            try { rec = JSON.parse(fs.readFileSync(f, 'utf8')); disk = entryOf(rec); if (disk.state === 'none') disk = null; } catch (e) { disk = null; }
         }
-        const v = await this._lookupNet(track);
-        return v;
+        const secs = Math.round((track.duration || 0) / 1000);
+        if (disk && (!secs || (rec.duration && Math.abs(rec.duration - secs) <= DURATION_SLACK))) {
+            this.log.info('lyrics: ' + disk.state + ' from disk'); return disk;
+        }
+        if (disk) {
+            // kept without its length (older files) or another length: LRCLIB's version for this length, if it has one
+            const exact = await this._exact(track).catch(() => null);
+            if (exact && exact.syncedLyrics && exact.syncedLyrics !== rec.syncedLyrics) {
+                this.log.info('lyrics: the kept file is another version (' + (rec.duration || '?') + ' s, the song ' + secs + ' s): LRCLIB\'s for this length');
+                this._keep(track, exact);
+                return entryOf(exact);
+            }
+            if (exact && rec && !rec.duration) this._keep(track, Object.assign({}, rec, { duration: exact.duration }));   // checked: it is this version
+            this.log.info('lyrics: ' + disk.state + ' from disk');
+            return disk;
+        }
+        return this._lookupNet(track);
+    }
+
+    /** LRCLIB's record for exactly this song and length (its /api/get, 2 s either way), or null. */
+    async _exact(track) {
+        const secs = Math.round((track.duration || 0) / 1000);
+        if (!secs) return null;
+        const titles = [track.title].concat(baseTitle(track.title) !== track.title ? [baseTitle(track.title)] : []);
+        for (const t of titles) {
+            for (const album of track.album ? [track.album, ''] : ['']) {
+                const q = { track_name: t, artist_name: mainArtist(track), duration: secs };
+                if (album) q.album_name = album;
+                try { const r = await this._json('/api/get?' + querystring.stringify(q)); if (r && (r.syncedLyrics || r.plainLyrics)) return r; } catch (e) { if (!(e.status >= 500)) throw e; }
+            }
+        }
+        return null;
+    }
+
+    /** the record kept on disk (with its length, so the next play knows which version it is) */
+    _keep(track, rec) {
+        if (!this.dir || !rec) return;
+        try {
+            const keep = { trackName: rec.trackName, artistName: rec.artistName, duration: rec.duration || null, syncedLyrics: rec.syncedLyrics || null, plainLyrics: rec.plainLyrics || null, instrumental: !!rec.instrumental };
+            ['translation', 'romanization', 'translationLanguage', 'translatedFrom', 'wordTimes'].forEach((k) => { if (rec[k] !== undefined && rec.syncedLyrics) keep[k] = rec[k]; });
+            // a new file renamed over the old: it works even where the old one can't be written (a copy from the homelab)
+            const f = require('path').join(this.dir, Lyrics.diskKey(track) + '.json'), tmp = f + '.' + process.pid + '.tmp';
+            require('fs').writeFileSync(tmp, JSON.stringify(keep));
+            require('fs').renameSync(tmp, f);
+        } catch (e) { this.log.warn('lyrics: not kept: ' + (e.code || e.message)); }
     }
 
     async _lookupNet(track) {
@@ -206,10 +268,7 @@ class Lyrics {
         const v = entryOf(rec);
         this.log.info('lyrics: ' + v.state + (v.lines ? ' (' + v.lines.length + ' lines)' : ''));
         if (this.dir && rec && (rec.syncedLyrics || rec.plainLyrics || rec.instrumental)) {
-            try {
-                require('fs').writeFileSync(require('path').join(this.dir, Lyrics.diskKey(track) + '.json'),
-                    JSON.stringify({ trackName: rec.trackName, artistName: rec.artistName, syncedLyrics: rec.syncedLyrics || null, plainLyrics: rec.plainLyrics || null, instrumental: !!rec.instrumental }));
-            } catch (e) { /* full disk: online only */ }
+            this._keep(track, rec);
         }
         return v;
     }

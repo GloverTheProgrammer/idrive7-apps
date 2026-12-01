@@ -2,7 +2,7 @@
   "id": "aref_carlyrics",
   "title": "Car Lyrics",
   "description": "Synced lyrics for whatever the car plays: Apple Music over CarPlay, Bluetooth or USB, no Spotify needed. A full-screen page drawn like Apple Music's: the album art blurred behind, the cover and a progress line on the left, and the lyrics gliding line by line on the right, timed to the song from the car's own clock. Lyrics from LRCLIB, artwork from Apple's iTunes search. A Probe tab shows what the car reports. Read-only toward the car. Needs internet through the Store's uplink.",
-  "version": "0.8.1",
+  "version": "0.18.1",
   "vendor": "aref",
   "loggingId": "OAR1",
   "internet": true,
@@ -141,7 +141,7 @@
     },
     {
       "key": "bg_motion",
-      "label": "Background motion",
+      "label": "Motion",
       "type": "choice",
       "default": "still",
       "options": [
@@ -151,7 +151,35 @@
         ],
         [
           "drift",
-          "Slow drift (like Apple Music)"
+          "Gentle drift"
+        ],
+        [
+          "flow",
+          "Flow (like Apple Music)"
+        ]
+      ]
+    },
+    {
+      "key": "bg_speed",
+      "label": "Speed",
+      "type": "choice",
+      "default": "normal",
+      "options": [
+        [
+          "slow",
+          "Slow"
+        ],
+        [
+          "normal",
+          "Normal"
+        ],
+        [
+          "fast",
+          "Fast"
+        ],
+        [
+          "faster",
+          "Very fast"
         ]
       ]
     },
@@ -177,7 +205,7 @@
     },
     {
       "key": "lyrics_size",
-      "label": "Lyrics size",
+      "label": "Text size",
       "type": "choice",
       "default": "medium",
       "options": [
@@ -200,10 +228,130 @@
       ]
     },
     {
-      "key": "word_highlight",
-      "label": "Light up the words as they're sung (like Apple Music)",
+      "key": "hud_lyrics",
+      "label": "Show the line being sung on the HUD (see-through)",
       "type": "bool",
-      "default": true
+      "default": false,
+      "short": "On the HUD"
+    },
+    {
+      "key": "hud_size",
+      "label": "HUD: text size",
+      "type": "choice",
+      "default": "medium",
+      "options": [
+        [
+          "small",
+          "Small"
+        ],
+        [
+          "medium",
+          "Medium"
+        ],
+        [
+          "large",
+          "Large"
+        ],
+        [
+          "xl",
+          "Extra large"
+        ]
+      ],
+      "short": "Size"
+    },
+    {
+      "key": "hud_width",
+      "label": "HUD: width",
+      "type": "choice",
+      "default": "medium",
+      "options": [
+        [
+          "narrow",
+          "Narrow"
+        ],
+        [
+          "medium",
+          "Medium"
+        ],
+        [
+          "wide",
+          "Wide"
+        ]
+      ],
+      "short": "Width"
+    },
+    {
+      "key": "hud_rows",
+      "label": "HUD: lines shown",
+      "type": "choice",
+      "default": "3",
+      "options": [
+        [
+          "2",
+          "2"
+        ],
+        [
+          "3",
+          "3"
+        ],
+        [
+          "4",
+          "4"
+        ]
+      ],
+      "short": "Lines"
+    },
+    {
+      "key": "hud_place",
+      "label": "HUD: position",
+      "type": "choice",
+      "default": "normal",
+      "options": [
+        [
+          "higher",
+          "Higher"
+        ],
+        [
+          "normal",
+          "Middle"
+        ],
+        [
+          "lower",
+          "Lower"
+        ]
+      ],
+      "short": "Position"
+    },
+    {
+      "key": "word_highlight",
+      "label": "Light up the words as they're sung",
+      "type": "bool",
+      "default": true,
+      "short": "Words light up"
+    },
+    {
+      "key": "translation",
+      "label": "Translation (songs not in English)",
+      "type": "choice",
+      "default": "en",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "en",
+          "English"
+        ],
+        [
+          "ro",
+          "Pronunciation"
+        ],
+        [
+          "both",
+          "Pronunciation and English"
+        ]
+      ]
     },
     {
       "key": "theme",
@@ -231,7 +379,7 @@
     },
     {
       "key": "offset",
-      "label": "Lyrics timing",
+      "label": "Timing",
       "type": "number",
       "unit": "ms",
       "default": 0,
@@ -257,19 +405,73 @@
       "key": "probe_tab",
       "label": "Show the Probe tab (what the car reports)",
       "type": "bool",
-      "default": false
+      "default": false,
+      "short": "Probe tab"
     },
     {
       "key": "hide_back_arrow",
-      "label": "Hide BMW's < tab on the left (the backdrop reaches the edge)",
+      "label": "Hide BMW's < tab on the left",
       "type": "bool",
-      "default": true
+      "default": true,
+      "short": "No < tab"
     },
     {
       "key": "hide_status_bar",
-      "label": "Full screen: hide BMW's top bar (clock, signal, profile)",
+      "label": "Full screen: hide BMW's top bar",
       "type": "bool",
-      "default": true
+      "default": true,
+      "short": "No top bar"
     }
-  ]
+  ],
+  "settingsPages": [
+    [
+      "SCREEN",
+      "Screen",
+      [
+        "arrangement",
+        "style",
+        "theme",
+        "cover_size",
+        "hide_status_bar",
+        "hide_back_arrow"
+      ]
+    ],
+    [
+      "LYRICS",
+      "Lyrics",
+      [
+        "lyrics_size",
+        "word_highlight",
+        "translation",
+        "offset"
+      ]
+    ],
+    [
+      "HUD",
+      "On the HUD",
+      [
+        "hud_lyrics",
+        "hud_size",
+        "hud_width",
+        "hud_rows",
+        "hud_place"
+      ]
+    ],
+    [
+      "BACKGROUND",
+      "Background",
+      [
+        "bg_motion",
+        "bg_speed"
+      ]
+    ],
+    [
+      "MORE",
+      "More",
+      [
+        "probe_tab"
+      ]
+    ]
+  ],
+  "settingsMenu": "hmi"
 }

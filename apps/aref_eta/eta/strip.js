@@ -29,10 +29,15 @@ const ISL = require('./island');
 // BMW's pop-up slots (cluster-render's README / conf, robertnisipeanu/idrive-apps): the cluster's 0x201 / 0x202 and the
 // HUD's 0x321 (calls, status pop-ups such as heated steering: content 0x1000600) and 0x322 (media and list pop-ups,
 // 0x1000251; pushed to the cluster as 0x1000351 in 0x202). Route guidance in them never counts: the service's own list.
-const POPUP_SLOTS = ['201', '202', '321', '322'];
+const POPUP_SLOTS = ['200', '201', '202', '321', '322'];
+// 0x200 (content 0x1000500): BMW's toggle pop-ups (heated steering and the like) show there 0.5-4 s (Nov 30); it can
+// also stay up longer, which POPUP_MAX_MS caps
 const GUIDANCE = ['1000200', '1000201', '1000210', '1000211', '1000300', '1000301', '1000310', '1000311', '1000312', '1000313', '1000314', '1000360'];
-const FOREIGN_HOLD_MS = 2000;   // after another app's last layer goes, ETA Bar comes back this much later
-const POPUP_POLL_MS = 700, POPUP_HOLD_MS = 1300, POPUP_MAX_MS = 60000;   // a safety net: something up longer isn't a pop-up
+// Another app's cluster (a theme): ETA Bar comes back only after a status read shows it gone, and CLEAR_MS later.
+// A drive mode change is the earliest warning: in a mode where another app drew before, ETA Bar steps aside at once;
+// in a mode it hasn't seen yet (once any app has drawn), it waits MODE_GRACE_MS for the renderer to tell.
+const CLEAR_MS = 1500, MODE_GRACE_MS = 2500, FAST_MS = 4000, FAST_POLL_MS = 250, STATUS_STALE_MS = 10000;
+const POPUP_POLL_MS = 700, POPUP_HOLD_MS = 1300, POPUP_MAX_MS = 60000, TOGGLE_HOLD_MS = 3000;   // a safety net: something up longer isn't a pop-up
 const DESIGN = require('./design');
 const SLOT = require('./slot');
 const IW = LOOK.IW, IH = LOOK.IH;         // the image; the rect on the cluster scales it (bilinear)
@@ -155,9 +160,13 @@ class Strip {
             // BMW's own pop-ups (heated steering, seat heating, volume...): not Check Control messages, so only the
             // renderer's slot table shows them. While one is up, the ETA and the second slot step aside.
             cr.on('status', (text) => { try { this._onStatus(String(text || '')); } catch (e) { /* next */ } });
+            // every 700 ms while anything could show; every 250 ms for 4 s after a drive mode change (a theme coming)
+            let tick = 0;
             this.popTimer = setInterval(() => {
-                if (this.cr && this.cr.status && (this.shown || (this.slot && this.slot.shown) || (this.design && this.design.shown) || this.pendingRoute || Date.now() < (this.hideUntil || 0) || this.foreign())) { try { this.cr.status(); } catch (e) { /* next */ } }
-            }, POPUP_POLL_MS);
+                const now = Date.now(), fast = now < (this.fastUntil || 0);
+                if (!fast && (++tick % Math.round(POPUP_POLL_MS / FAST_POLL_MS)) !== 0) return;
+                if (this.cr && this.cr.status && (fast || this.shown || (this.wantsStatus && this.wantsStatus()) || (this.slot && this.slot.shown) || (this.design && this.design.shown) || this.pendingRoute || now < (this.hideUntil || 0) || this.foreign())) { try { this.cr.status(); } catch (e) { /* next */ } }
+            }, FAST_POLL_MS);
             cr.on('refused', (op, ref, reason) => { this.note('cluster: refused ' + op + ': ' + reason); this.state.reason = 'refused: ' + reason; });
             cr.on('error', (e) => { this.state.client = 'error: ' + (e && e.message || e); });
             const r = this.rect();
@@ -166,11 +175,11 @@ class Strip {
             // a blurred copy under it: the strip arrives and leaves blurred, squeezing and widening (springIn / springOut)
             this.blurRef = cr.image({ target: 'panel', klass: 'content', z: 19, x: r.x, y: r.y, w: r.w, h: r.h, iw: IW / 4, ih: IH / 4,
                 sampling: 'bilinear', fps: 2, visible: false });
-            this.island = new ISL.Island(cr, this.note);
-            this.island.create(this.cfg.islandMap, IW, IH, 'map', this.style.look);
+            this._ensureIsland();      // only with the island preset: its four layers take the renderer's memory too
             this.slot = new SLOT.Slot(cr, this.fonts, this.note, this.cfg.slot3, this.cfg.bgFit);
             this.slot.create();
             this.design = new DESIGN.Design(cr, this.ctx.dataDir, this.note);     // Cluster Studio's whole-cluster picture, under all of it
+            // (its 1920 x 720 layer is made only when a design is there: design.js)
             this.design.create();
             cr.connect();
         } catch (e) {
@@ -187,20 +196,70 @@ class Strip {
      * Another app drawing on the cluster (a cluster theme, say, in whatever drive mode it shows): its layers on the
      * panel appear in the renderer's status. While one is shown, ETA Bar keeps all of its own off the cluster.
      */
-    foreign() { return Date.now() < (this.foreignUntil || 0); }
+    yielding() { return !(this.ctx && this.ctx.settings && this.ctx.settings.get('yield_to_apps') === false); }
+    foreign() {
+        if (!this.yielding()) return false;
+        const now = Date.now();
+        if (now < (this.modeHoldUntil || 0)) return true;
+        if (!this.foreignOn) return false;
+        if (now - (this.foreignReadAt || 0) > STATUS_STALE_MS) return false;     // no status reads: don't stay hidden forever
+        return !this.foreignOffAt || now < this.foreignOffAt + CLEAR_MS;
+    }
+    _changed() { if (this.onYield) { try { this.onYield(); } catch (e) { /* next tick */ } } }
+    /**
+     * The drive mode changed (car data): another app's cluster may be coming or going. cfg.themeModes remembers, per
+     * mode, whether another app drew on the panel there (learned from the renderer's status, never set by hand).
+     */
+    modeChanged(mode) {
+        const was = this.mode;
+        this.mode = mode; this.modeAt = Date.now();
+        if (was === undefined || !this.yielding()) return;
+        this.fastUntil = Date.now() + FAST_MS;
+        const tm = this.cfg.themeModes || {}, known = Object.keys(tm).some((k) => tm[k]);
+        if (!known) return;                                          // no other app has ever drawn here: nothing to wait for
+        const hold = tm[mode] === true ? MODE_GRACE_MS + 1500 : tm[mode] === false ? 0 : MODE_GRACE_MS;
+        if (hold) {
+            this.modeHoldUntil = Date.now() + hold;
+            this.note('drive mode ' + (was || '?') + ' -> ' + (mode || '?') + ': ' + (tm[mode] ? 'another app draws here, ETA Bar steps aside now' : 'waiting ' + (hold / 1000) + ' s for the cluster'));
+            this._changed();
+        } else this.note('drive mode ' + (was || '?') + ' -> ' + (mode || '?') + ': no other app here');
+    }
+    _learn(mode, drawn) {
+        if (!mode) return;
+        const tm = this.cfg.themeModes = this.cfg.themeModes || {};
+        if (tm[mode] === drawn) return;
+        tm[mode] = drawn; this.save();
+        this.note('learned: ' + (drawn ? 'another app draws on the cluster in ' : 'no other app draws in ') + mode);
+    }
+    /**
+     * Another app drawing on the cluster (a cluster theme, say, in whatever drive mode it shows): its layers on the
+     * panel appear in the renderer's status, in any state but hidden (a theme builds a dozen layers while it comes up).
+     * While one is there, ETA Bar keeps all of its own off the cluster.
+     */
     _foreignFrom(text) {
-        if (this.ctx && this.ctx.settings && this.ctx.settings.get('yield_to_apps') === false) return;
-        const apps = {};
+        if (!this.yielding()) return;
+        const apps = {}, now = Date.now();
+        this.foreignReadAt = now;
         text.split('\n').forEach((line) => {
             const m = /^layer \d+ \w+ of (\S+) on (\w+), \w+ z -?\d+: (\w+)/.exec(line);
-            if (m && m[2] === 'panel' && m[1] !== 'aref_eta' && m[3] === 'shown') apps[m[1]] = true;
+            if (m && m[2] === 'panel' && m[1] !== 'aref_eta' && m[3] !== 'hidden') apps[m[1].replace(/_\d+$/, '')] = true;
         });
         const names = Object.keys(apps).sort().join(', ');
-        if (names) this.foreignUntil = Date.now() + FOREIGN_HOLD_MS;
-        if (names !== (this.foreignNames || '')) {
-            this.foreignNames = names;
-            this.note(names ? 'another app on the cluster (' + names + '): ETA Bar steps aside' : 'no other app on the cluster');
+        const settled = this.modeAt && now - this.modeAt > MODE_GRACE_MS + 500;
+        const before = this.foreign();
+        if (names) {
+            this.foreignOn = true; this.foreignOffAt = 0;
+            this.modeHoldUntil = 0;                                  // the renderer says so now: no need for the guess
+            this._learn(this.mode, true);
+        } else if (this.foreignOn) {
+            if (!this.foreignOffAt) this.foreignOffAt = now;
+            else if (now >= this.foreignOffAt + CLEAR_MS) { this.foreignOn = false; this.foreignOffAt = 0; }
         }
+        if (!names && settled && !this.foreignOn) this._learn(this.mode, false);
+        if (names && names !== (this.foreignNames || '')) this.note('another app on the cluster (' + names + '): ETA Bar steps aside');
+        if (!this.foreignOn && this.foreignNames) { this.note('no other app on the cluster: ETA Bar comes back'); this.foreignNames = ''; this._changed(); return; }
+        if (names || !this.foreignOn) this.foreignNames = names;
+        if (this.foreign() !== before) this._changed();
     }
 
     _onStatus(text) {
@@ -217,7 +276,9 @@ class Strip {
             let r;
             while ((r = re.exec(m[2]))) {
                 if (r[1] === '0' || r[3] !== '1') continue;
-                if (!/^10004f[018]$/.test(r[1]) && slot !== '250') sig.push(slot + ':' + r[1]);
+                // every BMW slot with content (0x250 and 0x200 too: a cluster notification that isn't caught may show
+                // there; Aref marks the moments through Siri), not our own scenes
+                if (!/^10004f[018]$/.test(r[1])) sig.push(slot + ':' + r[1] + (r[2] !== '0' ? '/' + r[2] : ''));
                 if (POPUP_SLOTS.indexOf(slot) < 0 || GUIDANCE.indexOf(r[1].replace(/^0+/, '')) >= 0) continue;
                 const k = slot + ':' + r[1];
                 seen[k] = true;
@@ -232,7 +293,8 @@ class Strip {
         if (s2 !== this.slotSig) { this.slotSig = s2; this.note('slots: ' + (s2 || 'none of BMW\'s')); }
         if (pop) {
             if (!(now < (this.hideUntil || 0))) this.note('BMW pop-up in slot ' + pop + ': the ETA steps aside');
-            this.hideFor(POPUP_HOLD_MS);
+            // a toggle pop-up (0x200: heated steering and such) is in the slot ~0.5 s but on the cluster ~3 s
+            this.hideFor(/^0x200 /.test(pop) ? TOGGLE_HOLD_MS : POPUP_HOLD_MS);
         }
     }
 
@@ -260,8 +322,16 @@ class Strip {
         const first = this.styleKey === undefined;
         this.style = style; this.styleKey = k;
         this.note('style ' + k);
+        this._ensureIsland();
         if (this.island) this.island.setLook(style.look);
         if (!first) this.preview();
+    }
+
+    /** The island's layers, made the first time the island preset is on (not at all with the bottom strip). */
+    _ensureIsland() {
+        if (this.island || !this.cr || this.style.preset !== 'island') return;
+        this.island = new ISL.Island(this.cr, this.note);
+        this.island.create(this.cfg.islandMap, IW, IH, 'map', this.style.look);
     }
 
     /** Called on every route update and each second: route (route.js pick(), null: nothing to show), arrival text. */

@@ -293,6 +293,10 @@ async function carLyrics() {
     h.ctx.settings.set('arrangement', 'full'); h.ctx.settings.set('style', 'glass'); h.ctx.settings.set('lyrics_size', 'large');
     await h.shot('MAIN', 'lyrics-large.png');
     h.ctx.settings.set('lyrics_size', 'medium');
+    // Background motion > Flow: the cover's colours swirling (a few seconds in)
+    h.ctx.settings.set('bg_motion', 'flow');
+    for (let k = 0; k < 40; k++) { later += 100; await h.shot('MAIN', 'lyrics-flow.png'); }
+    h.ctx.settings.set('bg_motion', 'still');
     later = 0;
     h.ctx.settings.set('probe_tab', true);
     h.ctx.tab(1);
@@ -446,9 +450,49 @@ async function tires() {
     console.log(fs.readFileSync(path.join(h.ctx.dataDir, 'tires.log'), 'utf8').split('\n').filter((l) => /WRITE|DSC|ALARM/.test(l)).join('\n'));
 }
 
+async function startClimate() {
+    const st = { statusSeatAutoClimateDR: { statusSeatHeaterThresholdValueDRS: 20, statusSeatVentilationThresholdValueDRS: 25, statusSeatVentilationStageDRS: 'STUFE_0', statusSeatHeaterStageDRS: 'STUFE_2', measurementTemperatureDRS: 'FAHRENHEIT', statusSeatVentilationActivationDRS: 'SITZLUEFTUNGSFUNKTION_AUS', statusSeatHeaterActivationDRS: 'SITZHEIZUNGSFUNKTION_AN', statusSteeringWheelActivationDRS: 'LENKRADHEIZUNGSFUNKTION_AN', statusSteeringWheelHeatingThresholdValueDRS: 20 } };
+    const signals = {
+        watch: (iface, inst, h) => {
+            Object.keys(st).forEach((k) => h[k] && h[k](st[k]));
+            if (h.statusAirConditionDRStatus) h.statusAirConditionDRStatus({ temperatureTargetDRIHKA: 44 });
+            if (/Vehicle2/.test(iface) && h.statusCarSpeed2) h.statusCarSpeed2({ speedVehicleCentreOfGravity: 0 });
+            return Promise.resolve({ available: true, proxy: /climate/i.test(iface) ? {} : null });
+        },
+        set: async () => true,
+        loadConfig: () => { throw new Error('PC'); },
+    };
+    for (const v of [{ name: 'main', settings: {} }, { name: 'warm', settings: { temp: '78', seat_driver: '3', seat_passenger: '2', wheel: '1' } }]) {
+        const h = harness('aref_startclimate', { signals, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 }, settings: v.settings });
+        await h.ready();
+        await h.shot('MAIN', v.name + '.png');
+    }
+}
+
+async function hudApp() {
+    const signals = {
+        watch: (iface, inst, h) => {
+            if (/CDS/.test(iface)) { h.statusBattery2 && h.statusBattery2({ conditionBatteryChargingCondition: 86 }); }
+            return Promise.resolve({ available: true, proxy: null });
+        },
+        loadConfig: () => { throw new Error('PC'); },
+    };
+    const h = harness('aref_hud', { signals, own: { scale: 1.165, ox: 70, oy: 36, extra: 53 }, settings: {} });
+    await h.ready();
+    await h.shot('MAIN', 'main.png');
+}
+
+async function cabinLight() {
+    const h = harness('aref_ambient', { own: { scale: 1.165, ox: 70, oy: 36, extra: 53 }, settings: {} });
+    await h.ready();
+    await new Promise((r) => setTimeout(r, 300));
+    await h.shot('MAIN', 'colour.png');
+    for (const [i, n] of [[1, 'animations'], [2, 'modes'], [3, 'favourites']]) { h.ctx.tab(i); await new Promise((r) => setTimeout(r, 100)); await h.shot('MAIN', n + '.png'); }
+}
+
 (async () => {
     const only = process.argv[2];
-    const all = { carcare: carCare, drivelog: driveLog, faultwatch: faultWatch, carlyrics: carLyrics, explorer, misfire, carwatch: carWatch, eta, tires };
+    const all = { carcare: carCare, drivelog: driveLog, faultwatch: faultWatch, carlyrics: carLyrics, explorer, misfire, carwatch: carWatch, eta, tires, startclimate: startClimate, hud: hudApp, ambient: cabinLight };
     for (const k of Object.keys(all)) if (!only || only === k) await all[k]();
     Date.now = realNow;
     setTimeout(() => process.exit(0), 100);

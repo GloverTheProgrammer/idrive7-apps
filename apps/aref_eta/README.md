@@ -63,7 +63,7 @@ tools, so the ETA can only come that much after the map; on a normal start ETA B
 
 Up, Down, Left, Right, Bigger, Smaller and Reset move the preset that's chosen; each keeps its own place.
 
-### 24-hour time (1.25.1, this fork)
+### 24-hour time (1.31.2, this fork)
 
 **Settings > 24-hour time** (on by default) shows the arrival as 16:06 instead of 4:06 PM, like the cluster's own
 clock, in the ETA, the preview, the app's screen and the home-screen widget. Off, it's 12-hour as before, and
@@ -80,6 +80,10 @@ arrival, time left and distance each on or off; AM / PM.
 
 Why it's drawn rather than sent to BMW's strip: BMW's strip shows an ETA only for BMW's own navigation. 0.2 to
 0.4 tried CarPlay's street field and the guidance state (provider CarPlay, none and other); none changed it.
+
+### Other apps on the cluster (1.25, 1.26)
+
+When another app draws its own cluster (a cluster theme, for example), ETA Bar takes the ETA, the second slot and the Cluster Studio design off the cluster, and puts them back once that app is gone. It reads the cluster renderer's status, so it works for any app and any drive mode. Since 1.26 it also learns which drive modes bring another app's cluster: switch into one of those and ETA Bar steps aside at once, before the other app has finished drawing. It comes back only after the renderer shows the other app gone for 1.5 s, so a theme rebuilding its layers doesn't make the ETA flash in. Settings → "Step aside while another app draws on the cluster" turns this off.
 
 ## Safety
 

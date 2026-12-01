@@ -2,7 +2,7 @@
   "id": "aref_eta",
   "title": "ETA Bar",
   "description": "Apple Maps' arrival time, time left and distance on the instrument cluster while Apple Maps guides on CarPlay. Two presets: the bottom strip's blank space (black, smoked, outline or plain), or an island at the top that pops out of the driver attention camera like iPhone's Dynamic Island, once or every 10 s to 5 min. Updates with every route change. Starts with the car. Needs the Cluster renderer tool from the Store.",
-  "version": "1.25.1",
+  "version": "1.31.2",
   "vendor": "aref",
   "loggingId": "OAR7",
   "mguAppStartType": "autostart",
@@ -105,6 +105,10 @@
     "de.bmw.infotainment.KombiInterface_2": {
       "_optional": "hiding the ETA while BMW shows a Check Control message",
       "newCCMessage": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "_optional": "the drive mode: ETA Bar steps aside at once in a mode where another app's cluster theme shows",
+      "statusFESVehicleDynamicSwitchHMI": "rs"
     }
   },
   "screens": [
@@ -676,6 +680,36 @@
       "label": "Step aside while another app draws on the cluster (a cluster theme)",
       "type": "bool",
       "default": true
+    },
+    {
+      "key": "map_hud_theme",
+      "label": "Move Maps on cluster to the HUD while a cluster theme is up (back after)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "map_hud_size",
+      "label": "HUD map size while a cluster theme is up",
+      "type": "choice",
+      "default": "big",
+      "options": [
+        [
+          "normal",
+          "As set in Maps on cluster"
+        ],
+        [
+          "bigger",
+          "Bigger (70 %)"
+        ],
+        [
+          "big",
+          "Big (78 %)"
+        ],
+        [
+          "biggest",
+          "Biggest (85 %)"
+        ]
+      ]
     }
   ],
   "repoCredit": false,

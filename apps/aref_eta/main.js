@@ -29,7 +29,7 @@ const NP = require('./nowplaying');
 const ART = require('./artwork');
 const http = require('./http');
 
-const VERSION = '1.25.0';
+const VERSION = (() => { try { return require('./kit/app-spec.json').version; } catch (e) { return 'dev'; } })();   // from the build (it said 1.25.0 on 1.26.0)
 const W = 1600, H = 520;
 const LOG_MAX = 512 * 1024;     // eta-probe.log is moved to .1 past this
 const TESTS_MAX = 256 * 1024;   // eta-tests.log: only tests, marks and starts, so a route's data never pushes them out
@@ -175,12 +175,12 @@ mgu.run({
             const textOf = (v) => { const e = v && v.elements; return Array.isArray(e) && e.length ? e.map((x) => x && x.text).filter(Boolean).join(' ') || null : null; };
             const road = () => navStreet || textOf(val('carplay.currentRoad'));
             // the second slot: oil / gear / g / clock / music where BMW's widgets are, while the strip holds the panel
-            const car = new Car(ctx, ['temps', 'gear', 'accel', 'program'], { demo: false });
-            const NP_IFACES = [
+            const car = new Car(ctx, ['temps', 'gear', 'accel', 'program', 'drivemode'], { demo: false });
+            const NP_IFACES = [   // (as Car Lyrics': only the fields the song, its time and play / pause come in)
                 { iface: 'de.bmw.infotainment.a4a.carplay.CarPlayManager', instances: ['CarPlayManagerInst1'] },
-                { iface: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', instances: [] },
-                { iface: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState', instances: [] },
-                { iface: 'de.bmw.infotainment.entertainment.dynamicmediaplayer.DynamicMediaPlayer', instances: [] },
+                { iface: 'de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer', instances: ['CarPlayMedia', 'ExternalDeviceBtA', 'ExternalDeviceBtB'], only: true,
+                    fields: ['currentItemMetadata', 'currentItemTime', 'currentItemId', 'playerState', 'playbackSpeed'] },
+                { iface: 'de.bmw.infotainment.hmi.hmimediastate.HmiMediaState', instances: ['HMI_CID'], only: true, fields: ['mainMenuMetadata', 'playerMetadata', 'trackProgress'] },
             ];
             let np = null, artwork = null;
             const slotKind = () => ctx.settings.get('second_slot') || 'off';
@@ -198,7 +198,7 @@ mgu.run({
                 }
                 return (lastCover = covers[e.ver]);
             };
-            setInterval(guard('slot', () => {
+            const slotTick = guard('slot', () => {
                 if (!strip.slot) return;
                 const kind = slotKind();
                 if (kind === 'off' && !strip.slot.shown) return;        // idle: nothing to draw or hide
@@ -213,7 +213,7 @@ mgu.run({
                     np = new NP.NowPlaying(ctx.signals, log, NP_IFACES);
                     np.start().catch((e) => log.warn('nowplaying: ' + e.message));
                     const net = http.client(ctx.dataDir);
-                    artwork = new ART.Artwork((m, h, p, hd) => net.request(m, h, p, hd), log, undefined, { px: 300, blur: false, cache: 12, dir: path.join(ctx.dataDir, 'covers') });
+                    artwork = new ART.Artwork((m, h, p, hd) => net.request(m, h, p, hd), log, undefined, { px: 300, blur: false, cache: 6, dir: path.join(ctx.dataDir, 'covers') });
                 }
                 const t = kind === 'music' && np ? np.track() : null;
                 const cov = coverFor(t), c = SLOT.content(kind, car.data(), Date.now(), t, cov);
@@ -225,7 +225,8 @@ mgu.run({
                     back: !!ctx.settings.get('music_bar_back'), textBack: !!ctx.settings.get('music_text_back') });
                 // a BMW message: the second slot fades out with the ETA and back after it, instead of blinking with the cluster's lock
                 strip.slot.update(kind !== 'off' && strip.cfg.on && !strip.foreign(), c);   // off while another app draws on the cluster   // BMW's pop-ups and messages move only the ETA strip aside, not this (Nov 21)   // by itself, as BMW's own widget: not tied to the ETA or the map
-            }), 500);
+            });
+            setInterval(slotTick, 500);
             ui.onClick('BTN_TARGET', guard('target', () => {
                 strip.moving = !strip.moving ? 'slot' : strip.moving === 'slot' ? 'backdrop' : null;
                 const L = { slot: 'Moving: 2nd slot', backdrop: 'Moving: music backdrop' };
@@ -235,7 +236,8 @@ mgu.run({
             }));
 
             // Cluster Studio: a whole-cluster design the homelab copied here (eta/design.js)
-            setInterval(guard('design', () => { if (strip.design) strip.design.tick(ctx.settings.get('design') !== false && !strip.foreign()); }), 4000);
+            const designTick = guard('design', () => { if (strip.design) strip.design.tick(ctx.settings.get('design') !== false && !strip.foreign()); });
+            setInterval(designTick, 4000);
             const h24 = () => ctx.settings.get('clock24') !== false;   // Settings > 24-hour time (on by default)
             onRoute = guard('strip', () => { const r = stripRoute();
                 strip.pendingRoute = !!r;                              // a route: the status is polled even while stepped aside
@@ -243,6 +245,15 @@ mgu.run({
                 strip.update(r, r ? R.arrivalText(r, Date.now(), h24()) : null, road());
             });
             setInterval(onRoute, 1000);
+            // another app's cluster coming or going: everything of ours follows at once, not on its next tick
+            strip.onYield = () => { onRoute(); slotTick(); designTick(); };
+            // Maps on cluster to the HUD while another app's cluster theme is up, back after (maphud.js)
+            const mapHud = new (require('./maphud').MapHud)(ctx, strip.cfg, () => strip.save(), note2);
+            strip.wantsStatus = () => mapHud.enabled() || !!strip.cfg.mapHudPrev;
+            const mapTick = () => mapHud.tick(!!strip.foreignOn && Date.now() - (strip.foreignReadAt || 0) < 10000, strip.mode, strip.cfg.themeModes);
+            setInterval(guard('maphud', mapTick), 1000);
+            // the drive mode: the first hint that a cluster theme is about to come or go (strip.modeChanged)
+            setInterval(guard('mode', () => { const m = car.data().driveMode; if (m !== strip.mode) { strip.modeChanged(m); mapTick(); } }), 200);
             const placed = () => say('Moved. Showing a preview on the cluster for 30 seconds.');
             // the button says what it will do, so an accidental press is easy to see and undo
             const toggleLabel = () => { try { ui.text('BTN_TOGGLE', strip.cfg.on ? 'Turn ETA off' : 'Turn ETA on'); } catch (e) { /* */ } };

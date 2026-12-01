@@ -451,13 +451,15 @@ async function tires() {
 }
 
 async function startClimate() {
+    const st = { statusSeatAutoClimateDR: { statusSeatHeaterThresholdValueDRS: 20, statusSeatVentilationThresholdValueDRS: 25, statusSeatVentilationStageDRS: 'STUFE_0', statusSeatHeaterStageDRS: 'STUFE_2', measurementTemperatureDRS: 'FAHRENHEIT', statusSeatVentilationActivationDRS: 'SITZLUEFTUNGSFUNKTION_AUS', statusSeatHeaterActivationDRS: 'SITZHEIZUNGSFUNKTION_AN', statusSteeringWheelActivationDRS: 'LENKRADHEIZUNGSFUNKTION_AN', statusSteeringWheelHeatingThresholdValueDRS: 20 } };
     const signals = {
         watch: (iface, inst, h) => {
-            if (/ClimateMaster/.test(iface)) { h.statusAvailableTemperature && h.statusAvailableTemperature({ priorityClientID: 0 }); h.parkingFunctionsRES && h.parkingFunctionsRES(true); }
+            Object.keys(st).forEach((k) => h[k] && h[k](st[k]));
+            if (h.statusAirConditionDRStatus) h.statusAirConditionDRStatus({ temperatureTargetDRIHKA: 44 });
             if (/Vehicle2/.test(iface) && h.statusCarSpeed2) h.statusCarSpeed2({ speedVehicleCentreOfGravity: 0 });
-            return Promise.resolve({ available: true, proxy: /ClimateMaster/.test(iface) ? {} : null });
+            return Promise.resolve({ available: true, proxy: /climate/i.test(iface) ? {} : null });
         },
-        call: async () => ({ acceptance: [{ accepted: 'IS_ACCEPTED', operationZone: 1 }] }),
+        set: async () => true,
         loadConfig: () => { throw new Error('PC'); },
     };
     for (const v of [{ name: 'main', settings: {} }, { name: 'warm', settings: { temp: '78', seat_driver: '3', seat_passenger: '2', wheel: '1' } }]) {

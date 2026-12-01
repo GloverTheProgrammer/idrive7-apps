@@ -21,7 +21,7 @@ const Car = require('./kit/car');
 
 const W = 1600, H = 520;
 const LOG_MAX = 256 * 1024;
-const CM = 'de.bmw.infotainment.climate.climatemaster.ClimateMaster';
+const C1 = 'de.bmw.infotainment.climate.Climate';
 const C2 = 'de.bmw.infotainment.climate.Climate2';
 const ZONE = { DRIVER: 1, PASSENGER: 2 };
 const PARK_HOLD_MS = 4000;            // parked (P or stopped) this long before the settings go back
@@ -55,25 +55,28 @@ mgu.run({
                 return sub;
             }, (e) => { note('subscribe ' + tag + ' failed: ' + e.message); return null; });
         };
-        watch(CM, 'cm', ['statusTemperature', 'statusSeatClimateHeating', 'statusSteeringWheelHeating', 'parkingFunctionsRES',
-            'statusAvailableParkingFunctionsRES', 'statusAvailableTemperature', 'statusAvailableSeatClimate', 'statusAvailableSteeringWheelHeating'])
-            .then((sub) => { if (sub && sub.proxy) cm = sub.proxy; });
-        watch(C2, 'c2', ['statusAirConditionParkFunctions', 'statusTemperatureInside']);
+        // the car's climate services (iDrive 7): Climate (automatic seat / steering-wheel heating at a start, per
+        // seat) and Climate2 (front temperatures, remote engine start). ClimateMaster (0.1.x) isn't running on this
+        // car: "Service unavailable" for every request (Dec 1).
+        let c2 = null;
+        watch(C1, 'c1', ['statusSeatAutoClimateDR', 'statusSeatAutoClimatePS']).then((sub) => { if (sub && sub.proxy) cm = sub.proxy; });
+        watch(C2, 'c2', ['statusAirConditionParkFunctions', 'statusTemperatureInside', 'statusAirConditionDRStatus', 'statusAirConditionPSStatus'])
+            .then((sub) => { if (sub && sub.proxy) c2 = sub.proxy; });
         const val = (k) => (vals[k] ? vals[k].v : undefined);
         const car = new Car(ctx, ['speed', 'gear'], { demo: false });
-
-        // the client group the climate unit gives priority to (its availability fields name it), else 0
-        const group = () => {
-            for (const k of ['cm.statusAvailableTemperature', 'cm.statusAvailableSeatClimate', 'cm.statusAvailableSteeringWheelHeating']) {
-                const v = val(k), id = v && v.priorityClientID;
-                if (typeof id === 'number' && id > 0 && id < 256) return id;
-            }
-            return 0;
-        };
         const tempF = () => Number(settings.get('temp')) || 72;
         const toC = (f) => Math.round((f - 32) * 5 / 9 * 2) / 2;              // the car's steps: 0.5 C
         const showT = (f) => (settings.get('units') === 'C' ? toC(f) + ' C' : f + ' F');
         const level = (k) => Math.max(0, Math.min(3, Number(settings.get(k)) || 0));
+        const STAGE = ['STUFE_0', 'STUFE_1', 'STUFE_2', 'STUFE_3'];
+        const stageOf = (v) => (typeof v === 'number' ? v : STAGE.indexOf(v));
+        const isOn = (v, on) => v === on || v === 1;
+        // the car's target temperature byte: half degrees C (44 = 22 C) or whole degrees F, learned from what it reports
+        const tempCode = () => {
+            const v = val('c2.statusAirConditionDRStatus'), t = v && v.temperatureTargetDRIHKA;
+            if (typeof t !== 'number' || t === 0 || t >= 250) return null;
+            return t >= 58 ? 'F' : 'C2';
+        };
 
         /* ---------- writing ---------- */
         // the button: stopped; the automatic put-back: in P only (never at a red light)
@@ -81,39 +84,67 @@ mgu.run({
         const parked = () => stopped() && car.data().stage === 'P';
         let busy = false, last = null, toast = null;
         const say = (text, tone) => { toast = { text: text, tone: tone || 'info', until: Date.now() + 6000 }; };
-        // the climate unit answers Accepted per zone: IS_ACCEPTED (1) or NO_CHANGES (0, already so) are fine; the
-        // NOT_ACCEPTED_* reasons (low priority, manual mode, min / max, defrost, fog) are logged by name
-        const OK = { IS_ACCEPTED: 1, NO_CHANGES: 1, 1: 1, 0: 1 };
-        const accepted = (r) => {
-            const a = r && r.acceptance !== undefined ? r.acceptance : r && r.accepted !== undefined ? r.accepted : r;
-            const list = (Array.isArray(a) ? a : [a]).map((x) => (x && x.accepted !== undefined ? x.accepted : x));
-            return list.length > 0 && list.every((x) => OK[x] === 1);
-        };
-        async function send(method, params) {
-            try {
-                const r = await ctx.signals.call(cm, method, params, 5000);
-                const ok = accepted(r);
-                note(method + ' ' + json(params) + ' -> ' + json(r) + (ok ? '' : '  (not accepted)'));
-                return ok;
-            } catch (e) { note(method + ' failed: ' + (e && e.message || e)); return false; }
+        async function setField(p, field, value) {
+            try { await ctx.signals.set(p, field, value, 5000); note('SET ' + field + ' ' + json(value) + ' -> sent'); return true; }
+            catch (e) { note('SET ' + field + ' failed: ' + (e && e.message || e)); return false; }
         }
+        // a seat's automatic heating as the car keeps it, with only the heater stage, the heater switch and (driver) the
+        // steering wheel changed; thresholds and ventilation are sent back as the car reported them
+        function seatStruct(side, n, wheelOn) {
+            const S = side === 'DR' ? 'DRS' : 'PSS', st = val('c1.statusSeatAutoClimate' + side);
+            if (!st) return null;
+            const o = {};
+            o['operationSeatHeaterThresholdValue' + S] = st['statusSeatHeaterThresholdValue' + S];
+            o['operationSeatVentilationThresholdValue' + S] = st['statusSeatVentilationThresholdValue' + S];
+            o['operationSeatVentilationStage' + S] = st['statusSeatVentilationStage' + S];
+            o['operationSeatHeaterStage' + S] = STAGE[n] ;
+            o['operationSeatVentilationActivation' + S] = st['statusSeatVentilationActivation' + S];
+            o['operationSeatHeaterActivation' + S] = n > 0 ? 'SITZHEIZUNGSFUNKTION_AN' : 'SITZHEIZUNGSFUNKTION_AUS';
+            if (side === 'DR') {
+                o.operationSteeringWheelActivationDRS = wheelOn ? 'LENKRADHEIZUNGSFUNKTION_AN' : 'LENKRADHEIZUNGSFUNKTION_AUS';
+                o.operationSteeringWheelHeatingThresholdValueDRS = st.statusSteeringWheelHeatingThresholdValueDRS;
+            }
+            return o;
+        }
+        // did the car take it: its own status read back (it reports the new values within a few seconds)
+        const took = {
+            DR: () => { const s = val('c1.statusSeatAutoClimateDR'); return s && stageOf(s.statusSeatHeaterStageDRS) === level('seat_driver') && isOn(s.statusSeatHeaterActivationDRS, 'SITZHEIZUNGSFUNKTION_AN') === (level('seat_driver') > 0) && isOn(s.statusSteeringWheelActivationDRS, 'LENKRADHEIZUNGSFUNKTION_AN') === (level('wheel') > 0); },
+            PS: () => { const s = val('c1.statusSeatAutoClimatePS'); return s && stageOf(s.statusSeatHeaterStagePSS) === level('seat_passenger') && isOn(s.statusSeatHeaterActivationPSS, 'SITZHEIZUNGSFUNKTION_AN') === (level('seat_passenger') > 0); },
+            res: () => { const s = val('c2.statusAirConditionParkFunctions'); return s && isOn(s.statusSetupRemoteStart, 'REMOTE_ENGINE_START_EIN') === ((settings.get('res') || 'on') === 'on'); },
+            temp: () => { const s = val('c2.statusAirConditionDRStatus'), c = tempCode(); return s && c && s.temperatureTargetDRIHKA === (c === 'F' ? tempF() : Math.round(toC(tempF()) * 2)); },
+        };
         async function apply(why) {
             if (busy) return;
-            if (!cm) { say('The climate unit isn\'t connected yet.', 'warn'); note('apply (' + why + '): no climate unit'); return; }
+            if (!cm || !c2) { say('The climate unit isn\'t connected yet.', 'warn'); note('apply (' + why + '): climate not connected'); return; }
             if (!stopped()) { say('Only while stopped.', 'warn'); return; }
             busy = true;
-            const g = group(), res = settings.get('res') || 'on', f = tempF();
-            note('apply (' + why + '): ' + f + ' F, seats ' + level('seat_driver') + '/' + level('seat_passenger') + ', wheel ' + level('wheel') + ', remote start ' + res + ', group ' + g);
-            const results = [];
-            results.push(await send('requestTemperature', { clientGroupId: g, temperatureAbsolute: { targetTemperature: toC(f), operationZone: ZONE.DRIVER, saveLUM: true } }));
-            results.push(await send('requestTemperature', { clientGroupId: g, temperatureAbsolute: { targetTemperature: toC(f), operationZone: ZONE.PASSENGER, saveLUM: true } }));
-            results.push(await send('requestSeatClimateSeatHeating', { clientGroupId: g, seatClimateHeating: { configuredIntensityLevel: level('seat_driver'), operationZone: ZONE.DRIVER, saveLUM: true } }));
-            results.push(await send('requestSeatClimateSeatHeating', { clientGroupId: g, seatClimateHeating: { configuredIntensityLevel: level('seat_passenger'), operationZone: ZONE.PASSENGER, saveLUM: true } }));
-            results.push(await send('requestSteeringWheelHeating', { clientGroupId: g, steeringWheelHeating: level('wheel') ? 1 : 0, saveLUM: true }));
-            if (res !== 'leave') results.push(await send('requestParkingFunctionsRES', { clientGroupId: g, remoteEngineStartEnabled: res === 'on' }));
-            const ok = results.filter(Boolean).length;
-            last = { at: Date.now(), ok: ok, of: results.length, why: why };
-            say(ok === results.length ? 'Saved for the next remote start.' : ok + ' of ' + results.length + ' settings taken. See the log.', ok === results.length ? 'ok' : 'warn');
+            const res = settings.get('res') || 'on', f = tempF(), code = tempCode();
+            note('apply (' + why + '): ' + f + ' F, seats ' + level('seat_driver') + '/' + level('seat_passenger') + ', wheel ' + level('wheel') + ', remote start ' + res + ', temp code ' + code);
+            const tried = [];
+            const dr = seatStruct('DR', level('seat_driver'), level('wheel') > 0), ps = seatStruct('PS', level('seat_passenger'));
+            if (dr) { await setField(cm, 'seatAutoClimateDR', dr); tried.push('DR'); } else note('driver seat: no status from the car yet, not sent');
+            if (ps) { await setField(cm, 'seatAutoClimatePS', ps); tried.push('PS'); } else note('passenger seat: no status from the car yet, not sent');
+            if (res !== 'leave') {
+                await setField(c2, 'airConditionParkFunctions', { operationParkHeat: 'KEINE_AKTION__S__NICHT_VERFUEGBAR', operationIndependentVentilate: 'KEINE_AKTION__S__NICHT_VERFUEGBAR',
+                    operationExtraHeater: 'KEINE_AKTION__S__NICHT_VERFUEGBAR', operationParkAirConditioning: 'KEINE_AKTION__S__NICHT_VERFUEGBAR',
+                    operationParkFunctionAutoMode: 'KEINE_AKTION__S__NICHT_VERFUEGBAR', operationRemoteStart: res === 'on' ? 'REMOTE_ENGINE_START_EIN' : 'REMOTE_ENGINE_START_AUS' });
+                tried.push('res');
+            }
+            if (code) {
+                const t = code === 'F' ? f : Math.round(toC(f) * 2);
+                const K = 'KEINE_AUSWAHL';
+                await setField(c2, 'operationAirConditioningFront', { operationOnDR: K, operationOnPS: K, operationAircon: K, operationModeAirConditioningDR: K,
+                    operationModeAirConditioningPS: K, operationTemperatureTargetDR: t, operationTemperatureTargetPS: t, operationIntensityDR: K, operationIntensityPS: K,
+                    requestAICPIA: 'KEINE_ANFORDERUNG', operationDefrost: K, operationMaximumAirCondition: K, operationManualBlowerLevelDR: K, operationManualBlowerLevelPS: K,
+                    operationAirdistributionProgramDR: K, operationAirdistributionProgramPS: K });
+                tried.push('temp');
+            } else note('temperature: the car hasn\'t reported its target yet, not sent');
+            // the car's answer: its status a few seconds later
+            await new Promise((ok) => setTimeout(ok, 4000));
+            const got = tried.filter((k) => { try { return took[k](); } catch (e) { return false; } });
+            note('taken: ' + got.join(', ') + ' of ' + tried.join(', ') + '  now: ' + json({ dr: val('c1.statusSeatAutoClimateDR'), ps: val('c1.statusSeatAutoClimatePS'), park: val('c2.statusAirConditionParkFunctions'), temp: val('c2.statusAirConditionDRStatus') }).slice(0, 900));
+            last = { at: Date.now(), ok: got.length, of: tried.length, why: why };
+            say(got.length === tried.length ? 'Saved for the next remote start.' : got.length + ' of ' + tried.length + ' taken by the car.', got.length === tried.length ? 'ok' : 'warn');
             busy = false;
         }
 

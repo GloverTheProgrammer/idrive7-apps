@@ -1,35 +1,21 @@
 {
   "id": "aref_startclimate",
   "title": "Start Climate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "vendor": "aref",
   "loggingId": "OARC",
-  "description": "Choose what remote start warms or cools: cabin temperature, how hot each front seat gets, and the steering wheel. They're saved as the car's own last-used climate settings, which a start brings back, and put back every time you park, so changing them on a drive doesn't spoil the next remote start. Only while parked.",
+  "description": "Choose what remote start warms: cabin temperature, automatic heat for each front seat and the steering wheel. Sets the car's own automatic seat and wheel heating (which a start, remote start included, uses when it's cold) and its target temperature, and keeps remote start climate on. Put back every time you park. Only while stopped.",
   "repoCredit": false,
   "mguAppStartType": "autostart",
   "signals": {
-    "de.bmw.infotainment.climate.climatemaster.ClimateMaster": {
-      "_optional": "the climate settings: without it the app can only show what it would set",
-      "_instances": "1",
-      "statusTemperature": "rs",
-      "statusSeatClimateHeating": "rs",
-      "statusSteeringWheelHeating": "rs",
-      "parkingFunctionsRES": "rs",
-      "statusAvailableParkingFunctionsRES": "rs",
-      "statusAvailableTemperature": "rs",
-      "statusAvailableSeatClimate": "rs",
-      "statusAvailableSteeringWheelHeating": "rs",
-      "_methods": [
-        "requestTemperature",
-        "requestSeatClimateSeatHeating",
-        "requestSteeringWheelHeating",
-        "requestParkingFunctionsRES"
-      ]
-    },
     "de.bmw.infotainment.climate.Climate2": {
-      "_optional": "remote start and park climate status, the cabin temperature",
+      "_optional": "front temperatures and remote engine start",
       "statusAirConditionParkFunctions": "rs",
-      "statusTemperatureInside": "rs"
+      "statusTemperatureInside": "rs",
+      "statusAirConditionDRStatus": "rs",
+      "statusAirConditionPSStatus": "rs",
+      "airConditionParkFunctions": "w",
+      "operationAirConditioningFront": "w"
     },
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "statusCarSpeed2": "rs"
@@ -38,6 +24,13 @@
       "_optional": "the selector position (P): settings are put back when you park",
       "statusGearboxDrive": "s",
       "DataPowerTrain2": "s"
+    },
+    "de.bmw.infotainment.climate.Climate": {
+      "_optional": "automatic seat and steering-wheel heating at a start",
+      "statusSeatAutoClimateDR": "rs",
+      "statusSeatAutoClimatePS": "rs",
+      "seatAutoClimateDR": "w",
+      "seatAutoClimatePS": "w"
     }
   },
   "screens": [

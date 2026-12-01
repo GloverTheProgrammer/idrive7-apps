@@ -59,11 +59,13 @@ mgu.run({
         // seat) and Climate2 (front temperatures, remote engine start). ClimateMaster (0.1.x) isn't running on this
         // car: "Service unavailable" for every request (Dec 1).
         let c2 = null;
-        watch(C1, 'c1', ['statusSeatAutoClimateDR', 'statusSeatAutoClimatePS']).then((sub) => { if (sub && sub.proxy) cm = sub.proxy; });
+        watch(C1, 'c1', ['statusSeatAutoClimateDR', 'statusSeatAutoClimatePS', 'statusSeatHeatingDR', 'statusSeatHeatingPS']).then((sub) => { if (sub && sub.proxy) cm = sub.proxy; });
+        let sw = null;
+        watch('de.bmw.body.steeringwheelcomfort.SteeringWheelClimate', 'sw', ['heatingState']).then((sub) => { if (sub && sub.proxy) sw = sub.proxy; });
         watch(C2, 'c2', ['statusAirConditionParkFunctions', 'statusTemperatureInside', 'statusAirConditionDRStatus', 'statusAirConditionPSStatus'])
             .then((sub) => { if (sub && sub.proxy) c2 = sub.proxy; });
         const val = (k) => (vals[k] ? vals[k].v : undefined);
-        const car = new Car(ctx, ['speed', 'gear'], { demo: false });
+        const car = new Car(ctx, ['speed', 'gear', 'rpm'], { demo: false });
         const tempF = () => Number(settings.get('temp')) || 72;
         const toC = (f) => Math.round((f - 32) * 5 / 9 * 2) / 2;              // the car's steps: 0.5 C
         const showT = (f) => (settings.get('units') === 'C' ? toC(f) + ' C' : f + ' F');
@@ -92,7 +94,8 @@ mgu.run({
         // steering wheel changed; thresholds and ventilation are sent back as the car reported them
         function seatStruct(side, n, wheelOn) {
             const S = side === 'DR' ? 'DRS' : 'PSS', st = val('c1.statusSeatAutoClimate' + side);
-            if (!st) return null;
+            // all invalid (stage SIGNAL_UNGUELTIG, thresholds 255): this car has no automatic seat heating (Dec 1)
+            if (!st || st['statusSeatHeaterStage' + S] === 'SIGNAL_UNGUELTIG' || st['statusSeatHeaterStage' + S] === 15) return null;
             const o = {};
             o['operationSeatHeaterThresholdValue' + S] = st['statusSeatHeaterThresholdValue' + S];
             o['operationSeatVentilationThresholdValue' + S] = st['statusSeatVentilationThresholdValue' + S];
@@ -122,8 +125,8 @@ mgu.run({
             note('apply (' + why + '): ' + f + ' F, seats ' + level('seat_driver') + '/' + level('seat_passenger') + ', wheel ' + level('wheel') + ', remote start ' + res + ', temp code ' + code);
             const tried = [];
             const dr = seatStruct('DR', level('seat_driver'), level('wheel') > 0), ps = seatStruct('PS', level('seat_passenger'));
-            if (dr) { await setField(cm, 'seatAutoClimateDR', dr); tried.push('DR'); } else note('driver seat: no status from the car yet, not sent');
-            if (ps) { await setField(cm, 'seatAutoClimatePS', ps); tried.push('PS'); } else note('passenger seat: no status from the car yet, not sent');
+            if (dr) { await setField(cm, 'seatAutoClimateDR', dr); tried.push('DR'); } else note('automatic seat heating: not on this car (or no status yet); seats and wheel are turned on at the start instead');
+            if (ps) { await setField(cm, 'seatAutoClimatePS', ps); tried.push('PS'); }
             if (res !== 'leave') {
                 await setField(c2, 'airConditionParkFunctions', { operationParkHeat: 'KEINE_AKTION__S__NICHT_VERFUEGBAR', operationIndependentVentilate: 'KEINE_AKTION__S__NICHT_VERFUEGBAR',
                     operationExtraHeater: 'KEINE_AKTION__S__NICHT_VERFUEGBAR', operationParkAirConditioning: 'KEINE_AKTION__S__NICHT_VERFUEGBAR',
@@ -147,6 +150,58 @@ mgu.run({
             say(got.length === tried.length ? 'Saved for the next remote start.' : got.length + ' of ' + tried.length + ' taken by the car.', got.length === tried.length ? 'ok' : 'warn');
             busy = false;
         }
+
+        /* ---------- heat at the start: seats and wheel turned on directly when the car starts and it's cold ---------- */
+        // (this car has no automatic seat heating; whether apps run during a remote start is logged: 'start seen')
+        const KA = 'KEINE_AKTION';
+        const insideF = () => { const v = val('c2.statusTemperatureInside'), t = v && v.temperatureInside; return typeof t === 'number' && t < 250 ? t : null; };
+        const coldEnough = () => {
+            const w = settings.get('heat_when') || 'cold';
+            if (w === 'never') return false;
+            if (w === 'always') return true;
+            const t = insideF(), lim = Number(settings.get('heat_below')) || 60;
+            return t !== null && t < lim;             // the car reports the cabin in its units (F here)
+        };
+        let heatedThisStart = false, wasRunning = false, startSeenAt = 0;
+        async function heatNow(why) {
+            const dn = level('seat_driver'), pn = level('seat_passenger'), wh = level('wheel') > 0;
+            note('heat (' + why + '): inside ' + insideF() + ', seats ' + dn + '/' + pn + ', wheel ' + (wh ? 'on' : 'off'));
+            if (cm && (dn || pn)) {
+                await setField(cm, 'operationStratificationSeatHeating', {
+                    oPStratificationSeatHeaterAICDriver: 255, oPStratificationSeatHeaterAICPassenger: 255, oPStratificationSeatHeaterAICDriverRear: 255, oPStratificationSeatHeaterAICPassengerRear: 255,
+                    oPFunctionStageSeatHeaterAICDriver: dn ? STAGE[dn] : KA, oPFunctionStageSeatClimateAICDriver: KA,
+                    oPFunctionStageSeatHeaterAICPassenger: pn ? STAGE[pn] : KA, oPFunctionStageSeatClimateAICPassenger: KA,
+                    oPFunctionStageSeatHeaterAICDriverRear: KA, oPFunctionStageSeatClimateAICDriverRear: KA,
+                    oPFunctionStageSeatHeaterAICPassengerRear: KA, oPFunctionStageSeatClimateAICPassengerRear: KA,
+                    oPFunctionStageNeckHeaterAICDriver: KA, oPFunctionStageNeckHeaterAICPassenger: KA,
+                    oPFunctionNeckHeaterAICDriver: KA, oPFunctionNeckHeaterAICPassenger: KA, operationSeatHeaterAIC3Tier: KA });
+            }
+            if (sw && wh) {
+                const hs = val('sw.heatingState');
+                if (hs && hs.functionalityCoded === false) note('steering wheel heating: not coded on this car');
+                else if (!(hs && hs.heating)) {
+                    try { const r = await ctx.signals.call(sw, 'requestHeating', { requestor: [0, 0, 0, 0, 0], heating: true }, 5000); note('requestHeating -> ' + json(r)); }
+                    catch (e) { note('requestHeating failed: ' + (e && e.message || e)); }
+                }
+            }
+            await new Promise((ok) => setTimeout(ok, 3000));
+            note('heat now: driver ' + json(val('c1.statusSeatHeatingDR')) + ', passenger ' + json(val('c1.statusSeatHeatingPS')) + ', wheel ' + json(val('sw.heatingState')));
+        }
+        // the engine starting (rpm), the app starting with the engine already running: both count as a start
+        setInterval(guard('start', () => {
+            const d = car.data(), running = (d.rpm || 0) > 300;
+            if (running && !wasRunning) {
+                startSeenAt = Date.now();
+                note('start seen: engine running, ' + (parked() ? 'in P' : 'gear ' + (d.stage || '?')) + ', inside ' + insideF() + ', app up ' + Math.round(process.uptime()) + ' s');
+                heatedThisStart = false;
+            }
+            if (!running && wasRunning) heatedThisStart = false;
+            wasRunning = running;
+            if (running && !heatedThisStart && Date.now() - startSeenAt > 2000 && (cm || sw)) {
+                heatedThisStart = true;
+                if (coldEnough()) heatNow('start'); else note('heat: not cold enough (inside ' + insideF() + ', setting ' + (settings.get('heat_when') || 'cold') + ' below ' + (Number(settings.get('heat_below')) || 60) + ')');
+            }
+        }), 1000);
 
         // every park: the settings go back once the car has been parked PARK_HOLD_MS (a drive changed them)
         let parkedSince = 0, appliedThisPark = false;
@@ -263,10 +318,14 @@ mgu.run({
             cv.text('Climate on remote start', x0 + 26, ry + 44, 26, C.text, B());
             cv.text(res === 'on' ? 'Runs when you start it from the app' : res === 'off' ? 'Remote start runs no climate' : 'Left as the car has it', x0 + 26, ry + 76, 20, C.dim, M);
             chipSwitch(cv, x0 + hw - 100, ry + 26, res === 'on');
-            tile(cv, 'park', x0 + hw + gap, ry, hw, rh, () => toggle('apply_on_park', true));
-            cv.text('Put back when I park', x0 + hw + gap + 26, ry + 44, 26, C.text, B());
-            cv.text('A drive can change them; P sets them again', x0 + hw + gap + 26, ry + 76, 20, C.dim, M);
-            chipSwitch(cv, x0 + 2 * hw + gap - 100, ry + 26, ap);
+            const hwhen = settings.get('heat_when') || 'cold', below = Number(settings.get('heat_below')) || 60;
+            const NEXT = { cold: 'always', always: 'never', never: 'cold' };
+            tile(cv, 'heat', x0 + hw + gap, ry, hw, rh, () => settings.set('heat_when', NEXT[hwhen] || 'cold'));
+            cv.text('Seats and wheel at the start', x0 + hw + gap + 26, ry + 44, 26, C.text, B());
+            cv.text(hwhen === 'cold' ? 'When it\'s below ' + below + '\u00b0 inside' : hwhen === 'always' ? 'Every start' : 'Off', x0 + hw + gap + 26, ry + 76, 20, C.dim, M);
+            const pill = hwhen === 'cold' ? 'Cold' : hwhen === 'always' ? 'Always' : 'Never', pw2 = cv.textWidth(pill, 22, B()) + 36;
+            cv.roundRect(x0 + 2 * hw + gap - pw2 - 24, ry + 28, pw2, 40, 20, hwhen === 'never' ? C.tile2 : C.heat);
+            cv.text(pill, x0 + 2 * hw + gap - pw2 / 2 - 24, ry + 56, 22, hwhen === 'never' ? C.dim : '#000000', Object.assign({ align: 'center' }, B()));
             const sx = x0 + w0 - bw, ok = cm && stopped() && !busy;
             cv.roundRect(sx, ry, bw, rh, rh / 2, lit('save') ? '#409cff' : ok ? C.blue : C.tile2);
             cv.text(busy ? 'Saving…' : 'Save now', sx + bw / 2, ry + 60, 30, ok || busy ? '#ffffff' : C.faint, Object.assign({ align: 'center' }, B()));

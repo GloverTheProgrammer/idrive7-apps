@@ -1,7 +1,7 @@
 {
   "id": "aref_startclimate",
   "title": "Start Climate",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "vendor": "aref",
   "loggingId": "OARC",
   "description": "Choose what remote start warms: cabin temperature, automatic heat for each front seat and the steering wheel. Sets the car's own automatic seat and wheel heating (which a start, remote start included, uses when it's cold) and its target temperature, and keeps remote start climate on. Put back every time you park. Only while stopped.",
@@ -30,7 +30,21 @@
       "statusSeatAutoClimateDR": "rs",
       "statusSeatAutoClimatePS": "rs",
       "seatAutoClimateDR": "w",
-      "seatAutoClimatePS": "w"
+      "seatAutoClimatePS": "w",
+      "statusSeatHeatingDR": "rs",
+      "statusSeatHeatingPS": "rs",
+      "operationStratificationSeatHeating": "w"
+    },
+    "de.bmw.body.steeringwheelcomfort.SteeringWheelClimate": {
+      "_optional": "steering-wheel heating at the start",
+      "heatingState": "rs",
+      "_methods": [
+        "requestHeating"
+      ]
+    },
+    "de.bmw.infotainment.vehicle.CDS": {
+      "_optional": "the engine starting",
+      "statusEngineSpeed2": "rs"
     }
   },
   "screens": [
@@ -206,6 +220,48 @@
       "short": "Every park"
     },
     {
+      "key": "heat_when",
+      "label": "Turn the seats and wheel on at the start",
+      "type": "choice",
+      "default": "cold",
+      "options": [
+        [
+          "cold",
+          "When it's cold inside"
+        ],
+        [
+          "always",
+          "Always"
+        ],
+        [
+          "never",
+          "Never"
+        ]
+      ],
+      "short": "At the start"
+    },
+    {
+      "key": "heat_below",
+      "label": "Cold means inside below",
+      "type": "choice",
+      "default": "60",
+      "options": [
+        [
+          "50",
+          "50 F"
+        ],
+        [
+          "60",
+          "60 F"
+        ],
+        [
+          "70",
+          "70 F"
+        ]
+      ],
+      "short": "Below"
+    },
+    {
       "key": "units",
       "label": "Units",
       "type": "choice",
@@ -239,6 +295,8 @@
       [
         "res",
         "apply_on_park",
+        "heat_when",
+        "heat_below",
         "units"
       ]
     ]

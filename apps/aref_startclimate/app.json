@@ -1,0 +1,252 @@
+{
+  "id": "aref_startclimate",
+  "title": "Start Climate",
+  "version": "0.1.0",
+  "vendor": "aref",
+  "loggingId": "OARC",
+  "description": "Choose what remote start warms or cools: cabin temperature, how hot each front seat gets, and the steering wheel. They're saved as the car's own last-used climate settings, which a start brings back, and put back every time you park, so changing them on a drive doesn't spoil the next remote start. Only while parked.",
+  "repoCredit": false,
+  "mguAppStartType": "autostart",
+  "signals": {
+    "de.bmw.infotainment.climate.climatemaster.ClimateMaster": {
+      "_optional": "the climate settings: without it the app can only show what it would set",
+      "_instances": "1",
+      "statusTemperature": "rs",
+      "statusSeatClimateHeating": "rs",
+      "statusSteeringWheelHeating": "rs",
+      "parkingFunctionsRES": "rs",
+      "statusAvailableParkingFunctionsRES": "rs",
+      "statusAvailableTemperature": "rs",
+      "statusAvailableSeatClimate": "rs",
+      "statusAvailableSteeringWheelHeating": "rs",
+      "_methods": [
+        "requestTemperature",
+        "requestSeatClimateSeatHeating",
+        "requestSteeringWheelHeating",
+        "requestParkingFunctionsRES"
+      ]
+    },
+    "de.bmw.infotainment.climate.Climate2": {
+      "_optional": "remote start and park climate status, the cabin temperature",
+      "statusAirConditionParkFunctions": "rs",
+      "statusTemperatureInside": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "_optional": "the selector position (P): settings are put back when you park",
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "Start Climate",
+      "buttons": [
+        [
+          "BTN_SAVE",
+          "Save for remote start"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "temp",
+      "label": "Cabin temperature",
+      "type": "choice",
+      "default": "72",
+      "options": [
+        [
+          "62",
+          "62 F"
+        ],
+        [
+          "64",
+          "64 F"
+        ],
+        [
+          "66",
+          "66 F"
+        ],
+        [
+          "68",
+          "68 F"
+        ],
+        [
+          "70",
+          "70 F"
+        ],
+        [
+          "72",
+          "72 F"
+        ],
+        [
+          "74",
+          "74 F"
+        ],
+        [
+          "76",
+          "76 F"
+        ],
+        [
+          "78",
+          "78 F"
+        ],
+        [
+          "80",
+          "80 F"
+        ],
+        [
+          "82",
+          "82 F"
+        ],
+        [
+          "84",
+          "84 F"
+        ]
+      ],
+      "short": "Temp"
+    },
+    {
+      "key": "seat_driver",
+      "label": "Driver's seat heat",
+      "type": "choice",
+      "default": "2",
+      "options": [
+        [
+          "0",
+          "Off"
+        ],
+        [
+          "1",
+          "1"
+        ],
+        [
+          "2",
+          "2"
+        ],
+        [
+          "3",
+          "3"
+        ]
+      ],
+      "short": "Driver seat"
+    },
+    {
+      "key": "seat_passenger",
+      "label": "Passenger's seat heat",
+      "type": "choice",
+      "default": "0",
+      "options": [
+        [
+          "0",
+          "Off"
+        ],
+        [
+          "1",
+          "1"
+        ],
+        [
+          "2",
+          "2"
+        ],
+        [
+          "3",
+          "3"
+        ]
+      ],
+      "short": "Passenger seat"
+    },
+    {
+      "key": "wheel",
+      "label": "Steering wheel heat",
+      "type": "choice",
+      "default": "1",
+      "options": [
+        [
+          "0",
+          "Off"
+        ],
+        [
+          "1",
+          "On"
+        ]
+      ],
+      "short": "Wheel"
+    },
+    {
+      "key": "res",
+      "label": "Climate on remote start",
+      "type": "choice",
+      "default": "on",
+      "options": [
+        [
+          "on",
+          "On"
+        ],
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "leave",
+          "Leave as is"
+        ]
+      ],
+      "short": "On remote start"
+    },
+    {
+      "key": "apply_on_park",
+      "label": "Put these back every time I park",
+      "type": "bool",
+      "default": true,
+      "short": "Every park"
+    },
+    {
+      "key": "units",
+      "label": "Units",
+      "type": "choice",
+      "default": "F",
+      "options": [
+        [
+          "F",
+          "Fahrenheit"
+        ],
+        [
+          "C",
+          "Celsius"
+        ]
+      ]
+    }
+  ],
+  "settingsPages": [
+    [
+      "CLIMATE",
+      "Remote start climate",
+      [
+        "temp",
+        "seat_driver",
+        "seat_passenger",
+        "wheel"
+      ]
+    ],
+    [
+      "WHEN",
+      "When",
+      [
+        "res",
+        "apply_on_park",
+        "units"
+      ]
+    ]
+  ],
+  "settingsMenu": "hmi"
+}

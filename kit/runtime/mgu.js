@@ -794,7 +794,38 @@ async function runInner(impl) {
         if (ui.rhmi) return fn(ui.rhmi);
         const t = setInterval(() => { if (ui.rhmi) { clearInterval(t); log.info('HMI application arrived'); fn(ui.rhmi); } }, 500);
     };
-    whenRhmi((r) => { wireTracked(); if (r.on) r.on('applicationStackChanged', onStack); });
+    // The SDK sends screen updates in batches, and the HMI refuses a whole batch for one bad update (INVALID_MODELID):
+    // then everything in it was lost, e.g. the hiding of BMW's button bar at start (Car Lyrics' "bar of settings" coming
+    // back, Dec 1). A refused batch is sent again one update at a time: the good ones apply, the bad one is named in the log.
+    const guardUpdates = (r) => {
+        if (!r || r._kitGuard || typeof r.sendCachedUpdates !== 'function') return;
+        r._kitGuard = true;
+        const send = r.sendCachedUpdates.bind(r);
+        r.sendCachedUpdates = function () {
+            const pkg = (this.updatePackage || []).slice();
+            return send().catch(async (e) => {
+                if (pkg.length < 2 || !this.rhmiApplicationProxy || !/INVALID/.test(String(e && (e.message || e)))) throw e;
+                let bad = 0;
+                for (const u of pkg) {
+                    let res;
+                    try { res = await this.rhmiApplicationProxy.update({ updatePackage: [u] }); } catch (x) { res = { RemoteError: String(x && (x.message || x)) }; }
+                    if (!res || res.RemoteError !== 'STATUS_OK') {
+                        bad++;
+                        // (the updates hold Maps: name the kind and the component instead of printing it)
+                        const kind = Object.keys(u || {})[0] || '?', cid = u && u[kind] && u[kind].componentId;
+                        let name = '?'; try { const c = this.getById(cid); name = (c && c.uiDescription && c.uiDescription.name) || '?'; } catch (x) { /* unknown */ }
+                        let keys = ''; try { const m = u[kind].propertyMap; keys = m && m.keys ? ' props ' + Array.from(m.keys()).join(',') : ''; } catch (x) { /* none */ }
+                        log.warn('HMI refused an update: ' + kind + ' of component ' + cid + ' (' + name + ')' + keys + ': ' + (res && res.RemoteError));
+                    }
+                }
+                log.info('HMI updates sent again one by one: ' + (pkg.length - bad) + ' applied, ' + bad + ' refused');
+            });
+        };
+    };
+    // (installed as soon as the HMI application exists, before its first batch goes out: a quick look every 50 ms)
+    if (ui.rhmi) guardUpdates(ui.rhmi);
+    else { const g0 = Date.now(), g = setInterval(() => { if (ui.rhmi || Date.now() - g0 > 60000) { clearInterval(g); guardUpdates(ui.rhmi); } }, 50); }
+    whenRhmi((r) => { guardUpdates(r); wireTracked(); if (r.on) r.on('applicationStackChanged', onStack); });
 
     // entry points (tiles): map them to the main screen once, up front, like
     // BMW's own apps do; a tap then only opens the mapped state

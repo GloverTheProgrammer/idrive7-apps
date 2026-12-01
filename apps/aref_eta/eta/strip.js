@@ -165,7 +165,7 @@ class Strip {
             this.popTimer = setInterval(() => {
                 const now = Date.now(), fast = now < (this.fastUntil || 0);
                 if (!fast && (++tick % Math.round(POPUP_POLL_MS / FAST_POLL_MS)) !== 0) return;
-                if (this.cr && this.cr.status && (fast || this.shown || (this.slot && this.slot.shown) || (this.design && this.design.shown) || this.pendingRoute || now < (this.hideUntil || 0) || this.foreign())) { try { this.cr.status(); } catch (e) { /* next */ } }
+                if (this.cr && this.cr.status && (fast || this.shown || (this.wantsStatus && this.wantsStatus()) || (this.slot && this.slot.shown) || (this.design && this.design.shown) || this.pendingRoute || now < (this.hideUntil || 0) || this.foreign())) { try { this.cr.status(); } catch (e) { /* next */ } }
             }, FAST_POLL_MS);
             cr.on('refused', (op, ref, reason) => { this.note('cluster: refused ' + op + ': ' + reason); this.state.reason = 'refused: ' + reason; });
             cr.on('error', (e) => { this.state.client = 'error: ' + (e && e.message || e); });

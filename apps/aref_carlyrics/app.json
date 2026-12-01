@@ -2,7 +2,7 @@
   "id": "aref_carlyrics",
   "title": "Car Lyrics",
   "description": "Synced lyrics for whatever the car plays: Apple Music over CarPlay, Bluetooth or USB, no Spotify needed. A full-screen page drawn like Apple Music's: the album art blurred behind, the cover and a progress line on the left, and the lyrics gliding line by line on the right, timed to the song from the car's own clock. Lyrics from LRCLIB, artwork from Apple's iTunes search. A Probe tab shows what the car reports. Read-only toward the car. Needs internet through the Store's uplink.",
-  "version": "0.16.5",
+  "version": "0.17.0",
   "vendor": "aref",
   "loggingId": "OAR1",
   "internet": true,
@@ -228,6 +228,13 @@
       ]
     },
     {
+      "key": "hud_lyrics",
+      "label": "Show the line being sung on the HUD (see-through)",
+      "type": "bool",
+      "default": false,
+      "short": "On the HUD"
+    },
+    {
       "key": "word_highlight",
       "label": "Light up the words as they're sung",
       "type": "bool",
@@ -347,6 +354,7 @@
       [
         "lyrics_size",
         "word_highlight",
+        "hud_lyrics",
         "translation",
         "offset"
       ]

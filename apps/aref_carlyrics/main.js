@@ -36,6 +36,7 @@ const http = require('./http');
 const TR = require('./translate');
 const WD = require('./words');
 const HW = require('./kit/homewidget');
+const { HudLyrics } = require('./hudlyrics');
 
 const VERSION = '0.8.1';
 const HOMEPAGE = 'https://github.com/arefahmad/idrive7-apps';
@@ -783,6 +784,19 @@ mgu.run({
                 return { label: 'Now playing', value: cur.title, sub: line || cur.artist, sub2: line ? cur.artist : '',
                     bar: cur.duration ? (position() - offset()) / cur.duration : null, small: [cur.title, line || cur.artist] };
             }, { fps: 1 });
+
+            /* ---------- the line being sung on the head-up display (Settings > Lyrics > On the HUD) ---------- */
+            const hudLyr = new HudLyrics(log, () => {
+                if (settings.get('hud_lyrics') !== true || !cur || !clk || !clk.playing) return null;
+                const lyr = lyricsNow();
+                if (lyr.state !== 'synced') return null;
+                const i = LyricsLib.lineAt(lyr.lines, position() + LEAD_MS), l = lyr.lines[i];
+                const tr = settings.get('translation');
+                const sub = l && l.tr && (tr === 'en' || tr === 'both') ? l.tr
+                    : (lyr.lines[i + 1] && String(lyr.lines[i + 1].text || '').trim()) || '';
+                return { lines: lyr.lines, i: i, sub: sub };
+            }, () => ({ bold: F_BOLD, med: F_MED }));
+            setInterval(guard('hud lyrics', () => hudLyr.tick()), 250);
 
             /*
              * PROBE: everything the car reports (the Probe tab; the Probe bar button where the kit can't run the
